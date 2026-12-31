@@ -213,7 +213,7 @@ impl Watch {
                     break;
                 };
                 let result = monitor(&bridge, &binding.binding_id, &events, &rx);
-                events.watch(false);
+                events.watch(&binding.binding_id, false);
                 match result {
                     Ok(Control::Stop) => break,
                     Ok(Control::Restart) => continue,
@@ -274,7 +274,7 @@ fn monitor(
     let stdout = child.stdout.take().ok_or("Bridge stdout unavailable")?;
     let sink = events.clone();
     let lease = binding_id.to_string();
-    events.watch(true);
+    events.watch(binding_id, true);
     let reader = thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Ok(data) = serde_json::from_str::<Value>(&line) {
@@ -284,6 +284,7 @@ fn monitor(
                 match data["event"].as_str() {
                     Some("selection_changed") => sink.selection(data),
                     Some("selection_unavailable") => sink.unavailable(
+                        &lease,
                         data["message"]
                             .as_str()
                             .unwrap_or("Excel 暂时无法读取当前选区")

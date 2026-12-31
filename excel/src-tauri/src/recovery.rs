@@ -1,4 +1,4 @@
-//! Prepare a fork before touching the live frame. All checkpoints and target
+//! Stage the recovery owner and chat fork before replacing the live frame. All checkpoints and target
 //! paths are host-derived. No file path / Claude session ID is accepted by IPC.
 use super::{
     bridge_manager,
@@ -6,7 +6,7 @@ use super::{
     execution_log::{self, failure, record},
     import,
     rewind::{History, Plan},
-    Host,
+    Binding, Host,
 };
 use serde_json::{json, Value};
 use std::{
@@ -159,20 +159,60 @@ fn perform(app: &AppHandle, id: u32, key: u64, output: Channel<Value>) -> Result
     if plan.key != key {
         return Err("该预览已过期，请重新查看回退范围。".into());
     }
-    let book = host.events.snapshot().session(id)?.clone();
-    let (mut cmd, paths, bridge, cwd) = host.access(|s| {
+    let original = host.events.snapshot().session(id)?.clone();
+    let (backup, owner) = if let Some(source) = &plan.snapshot {
+        let (bridge, cwd) = host.access(|s| Ok((s.launch.bridge.clone(), s.launch.cwd.clone())))?;
+        let saved = safety(&bridge, &cwd, &plan, &original.binding_id)?;
+        record("rewind.safety_copy", json!({"turnId":key}));
+        let owner = import::win::restore(source, plan.name.as_deref(), &cwd, &bridge)
+            .map_err(|e| format!("{e} 当前版本另有备份，位于 {}", saved.display()))?;
+        (Some(saved), Some(owner))
+    } else {
+        (None, None)
+    };
+    let restored = owner.as_ref().map(|o| o.packet["path"].clone());
+    let (new_id, report) =
+        fork_and_commit(app, id, &plan, &original, owner, output).map_err(|e| {
+            match (&restored, &backup) {
+                (Some(path), Some(saved)) => format!(
+                    "{e} 未切换固定目标。恢复副本位于 {}，当前版本备份位于 {}",
+                    path.as_str().unwrap_or_default(),
+                    saved.display()
+                ),
+                _ => e,
+            }
+        })?;
+    Ok(json!({
+        "id": new_id, "workbookRestored": restored.is_some(),
+        "backupPath": backup, "restoredPath": restored,
+        "report": report, "status": host.events.snapshot()
+    }))
+}
+
+fn fork_and_commit(
+    app: &AppHandle,
+    id: u32,
+    plan: &Plan,
+    original: &Binding,
+    owner: Option<import::Owner>,
+    output: Channel<Value>,
+) -> Result<(u32, Option<Value>), String> {
+    let host = app.state::<Host>();
+    let chats = app.state::<Chats>();
+    let key = plan.key;
+    let mut book = original.rewind_target(owner.as_ref().map(|o| &o.packet))?;
+    // The MCP server binds to the ID in its launch environment. Changing
+    // just the window file after starting Claude would leave the old ID.
+    let previous = if owner.is_none() {
+        chats.current().policy()
+    } else {
+        None
+    };
+    let (mut cmd, paths) = host.access(|s| {
         let paths = s.launch.channel(&book)?;
-        Ok((
-            s.launch
-                .chat_command(chats.current().policy(), &paths.config)?,
-            paths,
-            s.launch.bridge.clone(),
-            s.launch.cwd.clone(),
-        ))
+        Ok((s.launch.chat_command(previous, &paths.config)?, paths))
     })?;
     plan.args(&mut cmd.0);
-    // Keep the previous Claude session alive until the fork has successfully
-    // initialized and any recovered workbook has passed path/PID/HWND checks.
     let mut staged = Candidate(Chat::default());
     let hist = chats.history.clone();
     let (ready, rx) = mpsc::channel();
@@ -212,55 +252,56 @@ fn perform(app: &AppHandle, id: u32, key: u64, output: Channel<Value>) -> Result
             "Claude Code 未能恢复到上轮之前，请检查版本和本机会话记录。当前会话保留。".into(),
         );
     }
-    staged.0.inherit_references(new_id, &chats.current())?;
-    record("rewind.fork_ready", json!({"id":new_id,"turnId":key}));
-    let mut backup = None;
-    let mut restored = None;
-    if let Some(source) = &plan.snapshot {
-        if host.events.snapshot().target != plan.hwnd {
-            return Err("回退过程中切换了工作簿。".into());
-        }
-        let saved = safety(&bridge, &cwd, &plan, &book.binding_id)?;
-        record("rewind.safety_copy", json!({"turnId":key}));
-        let report = import::win::restore(source, plan.name.as_deref(), &cwd, &bridge)
-            .map_err(|e| format!("{e} 当前版本另有备份，位于 {}", saved.display()))?;
-        import::identity(&report)?;
-        if !staged.0.alive(new_id) {
-            return Err("回退会话中断，已保留原工作簿与恢复副本。".into());
-        }
-        restored = Some(report["path"].as_str().unwrap_or_default().to_owned());
-        backup = Some(saved);
+    if owner.is_none() {
+        staged.0.inherit_references(new_id, &chats.current())?;
     }
-    chats
-        .history
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .commit(&plan, new_id, None);
-    std::mem::swap(
-        &mut *chats.live.lock().unwrap_or_else(|e| e.into_inner()),
-        &mut staged.0,
+    record(
+        "rewind.fork_ready",
+        json!({"id":new_id,"turnId":key,"bindingId":book.binding_id}),
     );
+    book.session = Some(new_id);
+    let replacement = owner
+        .as_ref()
+        .map(|o| import::identity(&o.packet).map(|(hwnd, _)| (hwnd, book.name.clone())))
+        .transpose()?;
+    // Up to this point the previous chat, owner, journal and watcher are
+    // untouched. Discarding a failed candidate closes only its own process.
+    let commit = || {
+        let current = host.events.snapshot();
+        current.require(&original.binding_id)?;
+        current.session(id)?;
+        if current.target != plan.hwnd || !staged.0.alive(new_id) {
+            return Err("回退会话中断或固定目标已变化，请重新检查。".into());
+        }
+        let mut turns = host.turns.lock().map_err(|e| e.to_string())?;
+        chats
+            .history
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .commit(plan, new_id, replacement);
+        *turns = paths.turns;
+        std::mem::swap(
+            &mut *chats.live.lock().unwrap_or_else(|e| e.into_inner()),
+            &mut staged.0,
+        );
+        Ok(())
+    };
+    let report = if let Some(owner) = owner {
+        let report = super::install_owner(app, owner, book, commit)?;
+        record(
+            "rewind.rebound",
+            json!({"id":new_id,"turnId":key,"bindingId":report["bindingId"]}),
+        );
+        Some(report)
+    } else {
+        commit()?;
+        host.events.update(|s| s.binding = Some(book));
+        None
+    };
     if let Some(p) = chats.current().policy() {
         super::report_mode(app, &p.report());
     }
-    if let Some(path) = &restored {
-        super::invalidate(
-            &host.events,
-            &book.binding_id,
-            format!("回退已打开恢复副本，请手动连接该文件后继续。{path}"),
-        );
-    } else {
-        *host.turns.lock().map_err(|e| e.to_string())? = paths.turns;
-        host.events.update(|s| {
-            if let Some(b) = &mut s.binding {
-                b.session = Some(new_id);
-                b.copy_access = false;
-            }
-        });
-    }
-    Ok(
-        json!({"id":new_id,"workbookRestored":backup.is_some(),"backupPath":backup,"restoredPath":restored}),
-    )
+    Ok((new_id, report))
 }
 
 #[tauri::command]

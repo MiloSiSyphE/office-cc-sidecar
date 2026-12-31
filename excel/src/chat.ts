@@ -1,5 +1,7 @@
 import { tr, systemText } from './i18n'
 import type { TaskMode } from './references'
+import type { Status } from './selection'
+import type { Report as ImportReport } from './components/WorkbookImport'
 import { batchPreview, dashboardImpact, progressKind, readBatch, readDashboard, readPlan, type DashboardResult, type BatchResult, type Plan, type ProgressKind } from './task-progress'
 type Json = Record<string, unknown>
 const obj = (v: unknown): Json => v && typeof v === 'object' ? v as Json : {}
@@ -30,6 +32,7 @@ export interface Tool {
   error?:string
 }
 export interface Turn {
+  bindingId?:string
   workbookKey?:string
   requested:TaskMode
   prompt:string
@@ -63,6 +66,8 @@ export interface RewindPreview {
 export interface RewindResult {
   id:number
   workbookRestored:boolean
+  status?:Status
+  report?:ImportReport
   backupPath?:string
   restoredPath?:string
   warning?:string

@@ -350,6 +350,33 @@ mod tests {
         assert!(h.plan(12, 10, None).is_err());
     }
     #[test]
+    fn restored_copy_can_answer_then_rewind_through_an_earlier_write() {
+        let root = tempfile::tempdir().unwrap();
+        let restored = tempfile::tempdir().unwrap();
+        let mut h = History::default();
+        h.reset(1);
+        let first = start(&mut h, root.path(), 1, 21, true);
+        finish(&mut h, 1, A);
+        start(&mut h, root.path(), 1, 21, true);
+        finish(&mut h, 1, B);
+        let last = h.plan(1, 21, Some("raw.xlsx")).unwrap();
+        // The original journal remains intact until a verified hand-off.
+        assert_eq!(h.plan(1, 21, None).unwrap().key, last.key);
+        h.commit(&last, 2, Some((22, "raw.xlsx".into())));
+        assert!(h.plan(2, 21, Some("raw.xlsx")).is_err());
+        start(&mut h, restored.path(), 2, 22, false);
+        finish(&mut h, 2, B);
+        let question = h.plan(2, 22, None).unwrap();
+        assert!(question.snapshot.is_none());
+        h.commit(&question, 3, None);
+        let earlier = h.plan(3, 22, Some("raw.xlsx")).unwrap();
+        assert_eq!(earlier.snapshot, Some(first.join("before.xlsx")));
+        assert!(earlier.binding.is_none());
+        h.commit(&earlier, 4, Some((23, "raw.xlsx".into())));
+        assert!(h.plan(4, 23, None).is_err());
+    }
+
+    #[test]
     fn readonly_or_failed_send_cannot_revert_a_previous_write() {
         let root = tempfile::tempdir().unwrap();
         let mut h = History::default();

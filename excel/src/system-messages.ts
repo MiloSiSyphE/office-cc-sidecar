@@ -132,7 +132,9 @@ const messages:Record<string,string> = {
   "上一轮缺少 Claude 消息定位信息，无法安全重建会话。": "The previous turn has no Claude message ID. The chat cannot be restored safely.",
   "写入前的快照已丢失，无法安全回退。": "The pre-edit snapshot is missing. Rewind is unavailable.",
   "保存回退前副本超时，请检查 Excel 对话框。": "Saving the safety copy timed out. Check Excel dialogs.",
-  "回退会话中断，已保留原工作簿与恢复副本。": "Rewind was interrupted. The original workbook and recovery copy were preserved.",
+  "无法核对恢复副本，请重新连接。": "Could not verify the restored copy. Please reconnect.",
+  "未能验证恢复副本的独立身份。": "Could not verify that the restored copy is a separate workbook.",
+  "回退会话中断或固定目标已变化，请重新检查。": "Rewind was interrupted or the pinned workbook changed. Check the workbook and try again.",
   "找不到写入前的快照，已停止回退。": "Pre-edit snapshot not found. Rewind stopped.",
   "快照已变化，已停止回退。": "Snapshot changed. Rewind stopped.",
   "快照异常或存在多个版本，已停止回退。": "The snapshot is invalid or ambiguous. Rewind stopped.",
@@ -156,7 +158,6 @@ const messages:Record<string,string> = {
 
 const prefixes: [string,string][] = [
   ['正在检查 ','Checking '],
-  ['回退已打开恢复副本，请手动连接该文件后继续。','Rewind opened a recovery copy. Connect to it to continue. '],
   ['无法访问工作簿：','Could not access the workbook. '],
   ['无法复制工作簿：','Could not copy the workbook. '],
   ['无法启动工作簿检查：','Could not start workbook checks. '],
@@ -169,6 +170,11 @@ const prefixes: [string,string][] = [
 ]
 export function englishSystemMessage(text:string):string {
   if(Object.hasOwn(messages,text)) return messages[text]!
+  // Translate the host's labels without changing the two literal file paths.
+  const interrupted=text.match(/^(.+?) 未切换固定目标。恢复副本位于 (.+)，当前版本备份位于 (.+)$/)
+  if (interrupted) return englishSystemMessage(interrupted[1]!)+' The pin was not changed. Restored copy: '+interrupted[2]+' · Safety copy: '+interrupted[3]
+  const backup=text.match(/^(.+?)(?: 恢复副本位于 (.+))? 当前版本另有备份，位于 (.+)$/)
+  if (backup) return englishSystemMessage(backup[1]!)+(backup[2]?' Restored copy: '+backup[2]+' ·':'')+' Safety copy: '+backup[3]
   const pin='Excel 已打开，但固定失败'
   if(text.startsWith(pin)) {
     const detail=text.slice(pin.length).replace(/^。/,'')

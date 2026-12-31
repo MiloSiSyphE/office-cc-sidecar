@@ -1,6 +1,6 @@
 [package]
 name = "excel-live-sidecar"
-version = "0.7.1"
+version = "0.7.2"
 description = "Excel Live Sidecar for Windows"
 authors = ["milzhuang"]
 edition = "2021"

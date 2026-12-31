@@ -32,7 +32,7 @@ interface Props {
   selection:ExcelSelection | null
   onReady:(ready:boolean)=>void
   onRunning:(running:boolean)=>void
-  onRestored:()=>void
+  onRewound:(result:RewindResult)=>void
   notify:(text:string)=>void
   reset:()=>void
   report?:React.ReactNode
@@ -45,7 +45,7 @@ function suggestions() { return [
   { icon:FileSearch,needsRange:false,title:tr('检查公式','Check formulas'),hint:tr('定位错误和可能的覆盖','Errors and overwrites'),prompt:tr('请只读诊断当前工作表，检查错误值、循环引用和可能被手填数字覆盖的公式，按单元格说明修复建议。','Inspect this sheet for errors, circular references and formulas that may have been overwritten with numbers. Suggest fixes by cell, without editing.') },
   { icon:Table2,needsRange:false,title:tr('梳理工作簿','Explore workbook'),hint:tr('查看表间关系和关键字段','Links and key fields'),prompt:tr('请梳理当前工作簿，列出工作表、数据规模、关键字段和跨表引用关系。只读，不修改工作簿。','Describe this workbook. List the sheets, data sizes, key fields and cross-sheet references without changing it.') },
 ] }
-export function ChatPane({ref,editing,binding,available,preferences,selection,onReady,onRunning,onRestored,notify,reset,report,importing,hideReport}:Props) {
+export function ChatPane({ref,editing,binding,available,preferences,selection,onReady,onRunning,onRewound,notify,reset,report,importing,hideReport}:Props) {
   const chat = useChat(binding.bindingId,binding.valid,onReady,notify)
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -182,7 +182,12 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
     setText(last?.prompt || '')
     setReceipt(result)
     hideReport()
-    if (result.workbookRestored) onRestored()
+    if (result.workbookRestored) {
+      refs.setRows([])
+      setPanelTarget(null)
+      setCaret(-1)
+    }
+    if (!last?.unsent) onRewound(result)
     focus()
   }
   function transition() {
@@ -225,7 +230,7 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
         )}
         <Suspense fallback={<div className="plan-result">{tr('正在加载对话…','Loading chat…')}</div>}>
         {chat.turns.map((turn,i)=><ChatMessage key={i} turn={turn} quote={cite} copy={copy}
-          retry={available && turn===last && !running && !importing && chat.phase==='connected' ? retryBatch : undefined}
+          retry={available && turn===last && turn.bindingId===binding.bindingId && !running && !importing && chat.phase==='connected' ? retryBatch : undefined}
           waiting={turn===last ? chat.permission : undefined} stopping={turn===last && chat.stopping}/>)}
         </Suspense>
         {report}
@@ -235,7 +240,10 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
       </div>}
       {receipt && <div className="rewind-receipt" role="status">
         <div>
-          {receipt.workbookRestored ? tr('已打开恢复副本。请在「连接」中核对路径，重新选择后再继续。','Restored copy opened. Use Connect to verify its path and select it before continuing.') : tr('已回退上轮，工作簿未更改。','Last turn rewound. The workbook is unchanged.')}
+          {!receipt.workbookRestored ? tr('已回退上轮，工作簿未更改。','Last turn rewound. The workbook is unchanged.') :
+            !binding.valid ? tr('恢复副本未连接。请核对路径后重新连接。','The restored copy is disconnected. Check its location and reconnect.') :
+            tr('已固定恢复副本。旧引用和本次会话授权已清除。','Restored copy pinned. Previous references and session permissions cleared.')}
+          {receipt.workbookRestored && binding.valid && !available && <p>{tr('正在等待 Excel 选区连接，暂时无法发送。','Waiting for Excel selection tracking before you can send.')}</p>}
           {receipt.workbookRestored && receipt.restoredPath && <details open><summary>{tr('恢复副本路径','Restored copy location')}</summary>{receipt.restoredPath}</details>}
           {receipt.warning && <p className="rewind-warning">{systemText(receipt.warning)}</p>}
           {receipt.backupPath && <details><summary>{tr('自动备份位置','Automatic backup location')}</summary>{receipt.backupPath}</details>}

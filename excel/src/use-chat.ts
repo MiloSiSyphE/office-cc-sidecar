@@ -32,6 +32,9 @@ function chatStream(receive:(packet:ChatEvent)=>void) {
 }
 
 export function useChat(bindingId:string,valid:boolean,onReady:(ready:boolean)=>void, notify:(message:string)=>void) {
+  // App remounts the pane on explicit switches. Rewinding a write moves the
+  // existing stream to the fork below, so it must not trigger chat_start.
+  const [startingBindingId] = useState(bindingId)
   const id = useRef<number | null>(null)
   // The host retains the completed turn journal after a CLI exit. Only the
   // preview and rewind calls may use this id while disconnected.
@@ -99,7 +102,7 @@ export function useChat(bindingId:string,valid:boolean,onReady:(ready:boolean)=>
     onReady(false)
     async function start() {
       if (!isTauri()) return finish('请在 Windows 桌面应用中使用 Claude Code。')
-      const session = await invoke<number>('chat_start',{bindingId,output:first.output})
+      const session = await invoke<number>('chat_start',{bindingId:startingBindingId,output:first.output})
       if (disposed) {
         void invoke('chat_stop',{id:session}).catch(()=>{})
         return
@@ -119,7 +122,7 @@ export function useChat(bindingId:string,valid:boolean,onReady:(ready:boolean)=>
       id.current = null
       historyId.current = null
     }
-  },[bindingId,onReady,receive,finish])
+  },[startingBindingId,onReady,receive,finish])
 
   useEffect(()=>{
     if (!valid && phase!=='closed') finish('固定工作簿连接已暂停。')
@@ -190,7 +193,7 @@ export function useChat(bindingId:string,valid:boolean,onReady:(ready:boolean)=>
     if (active || locking || sending.current || !text.trim() || id.current === null) return false
     const session = id.current
     sending.current = true
-    setTurns(prev=>[...prev,{...newTurn(text, references.length ? citationList(references) : undefined,mode),workbookKey}])
+    setTurns(prev=>[...prev,{...newTurn(text, references.length ? citationList(references) : undefined,mode),bindingId,workbookKey}])
     try {
       await invoke('chat_send',{id:session,text,selection:null,locked:false,references,mode,english:locale()==='en'})
       return true

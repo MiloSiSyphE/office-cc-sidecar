@@ -28,6 +28,14 @@ describe('interface language',()=>{
     setLocale('en')
     expect(locale()).toBe('en')
   })
+  it('translates rewind errors while retaining recovery and backup locations',()=>{
+    setLocale('en')
+    const paths=' Restored copy: C:/恢复/表.xlsx · Safety copy: D:/备份/current.xlsx'
+    expect(systemText('未能验证恢复副本的独立身份。 未切换固定目标。恢复副本位于 C:/恢复/表.xlsx，当前版本备份位于 D:/备份/current.xlsx'))
+      .toBe('Could not verify that the restored copy is a separate workbook. The pin was not changed.'+paths)
+    expect(systemText('工作簿窗口已关闭。请重新选择。 恢复副本位于 C:/恢复/表.xlsx 当前版本另有备份，位于 D:/备份/current.xlsx'))
+      .toBe('The workbook window was closed. Select a workbook again.'+paths)
+  })
   it('keeps error codes and literal workbook and sheet text',()=>{
     const message='Excel 已打开，但固定失败。注册工作簿身份失败（register · 0x80070057）。'
     expect(systemText(message)).toBe(message)

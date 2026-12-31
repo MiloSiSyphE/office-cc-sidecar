@@ -20,10 +20,12 @@ function findingLabels():Record<string,string> {
   }
 }
 
-interface Report extends DiagnosticData {
+export interface Report extends DiagnosticData {
   bindingId:string
   name:string
   targetHwnd?:string
+  excelPid?:number
+  workbookId?:string
   path:string
   sheets:number
   formulas:number
@@ -127,6 +129,15 @@ export function useWorkbookImport(notify:(text:string)=>void,blockedReason:strin
     } catch (e) { setError('重新诊断失败。'+String(e)) }
     finally { busy.current=false; setProgress('') }
   }
+  function restoreReport(result:Report|null) {
+    // A verified rewind replaces the document without starting a new chat.
+    // Retire any outstanding diagnosis and retry card for the previous book.
+    ++revision.current
+    setPending(null)
+    setError('')
+    setShown(false)
+    setReport(result)
+  }
   const reloadReport = useCallback((open=false)=>{
     const start = ++revision.current
     setReport(null)
@@ -152,7 +163,7 @@ export function useWorkbookImport(notify:(text:string)=>void,blockedReason:strin
     return ()=>{ for(const handler of handlers) void handler.then(off=>off()).catch(()=>{}) }
   },[notify,load,reloadReport])
   return { pick:()=>void load(null),connect,progress,report:report?.bindingId===bindingId ? report : null,shown,setShown,reloadReport,retry,dragging,blockedReason,error,clear:()=>setError(''),
-    pending,retryBinding,dismissBinding,hasBinding:!!bindingId }
+    pending,retryBinding,dismissBinding,restoreReport,hasBinding:!!bindingId }
 }
 
 export function Welcome({pick,loading,blockedReason,connect}:{pick:()=>void;loading:boolean;blockedReason:string;connect:()=>void}) {

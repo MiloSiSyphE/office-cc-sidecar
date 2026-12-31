@@ -53,16 +53,22 @@ impl Events {
         action(&mut status);
         let _ = self.app.emit("status", &*status);
     }
-    fn watch(&self, watch: bool) {
-        record("watch.state", json!({"watch":watch}));
+    fn watch(&self, key: &str, watch: bool) {
         self.update(|s| {
+            if s.require(key).is_err() {
+                return;
+            }
+            record("watch.state", json!({"watch":watch,"bindingId":key}));
             s.watch = watch;
             s.watch_error = None;
             s.selection = None;
         });
     }
-    fn unavailable(&self, reason: String) {
+    fn unavailable(&self, key: &str, reason: String) {
         self.update(|status| {
+            if status.require(key).is_err() {
+                return;
+            }
             if status.excel && status.watch_error.as_ref() != Some(&reason) {
                 failure("watch.unavailable", &reason);
             }
@@ -260,32 +266,46 @@ fn trace_visibility(report: &Value) {
 }
 fn activate(app: &AppHandle, owner: import::Owner) -> Result<Value, Value> {
     let imports = app.state::<import::Imports>();
-    let mut owner = imports.accept_or_hold(owner)?;
-    let host = app.state::<Host>();
-    let chat = app.state::<Chats>();
+    let owner = imports.accept_or_hold(owner)?;
     let book = Binding::from_report(&owner.packet, owner.original())?;
+    install_owner(app, owner, book, || {
+        let chat = app.state::<Chats>();
+        chat.current().close();
+        chat.history
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .reset(0);
+        Ok(())
+    })
+    .map_err(Value::String)
+}
+
+// Import starts an empty conversation. Rewind, in contrast, has already
+// prepared a fork against this owner. Commit only after both checks pass,
+// while the caller still holds the chat gate and the workbook switch lock.
+fn install_owner(
+    app: &AppHandle,
+    mut owner: import::Owner,
+    book: Binding,
+    commit_session: impl FnOnce() -> Result<(), String>,
+) -> Result<Value, String> {
+    let imports = app.state::<import::Imports>();
+    let host = app.state::<Host>();
     let (hwnd, pid) = import::identity(&owner.packet)?;
-    if owner.child.try_wait().map_err(|e| e.to_string())?.is_some() {
-        return Err(LOST.into());
-    }
+    owner.require_live()?;
     let report = owner.packet.clone();
     let key = book.binding_id.clone();
     let previous = host.events.snapshot().binding;
     let layout = host.access(|s| s.dock.imported(hwnd, pid));
-    if owner.child.try_wait().map_err(|e| e.to_string())?.is_some() {
+    if let Err(reason) = owner.require_live().and_then(|()| commit_session()) {
         let _ = host.access(|s| match previous.filter(|b| b.valid) {
             Some(b) => s
                 .dock
                 .imported(b.target_hwnd.parse().unwrap_or(0), b.excel_pid),
             None => s.dock.clear(),
         });
-        return Err(LOST.into());
+        return Err(reason);
     }
-    chat.current().close();
-    chat.history
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .reset(0);
     *imports.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(report.clone());
     record(
         "binding.open",

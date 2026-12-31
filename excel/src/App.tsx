@@ -7,8 +7,9 @@ import { Toolbar, type Action } from './components/Toolbar'
 import { SelectionCapsule } from './components/SelectionCapsule'
 import { ChatPane, type ChatHandle } from './components/ChatPane'
 import { BindingStrip, WorkbookPicker, type CopyPermission } from './components/BindingControls'
-import { belongsTo, matchesRetry, observeSelection, observeStatus, type BindingRetry } from './binding'
+import { belongsTo, matchesRetry, observeSelection, observeStatus, restoredCopy, type BindingRetry } from './binding'
 import { usePermissionPolicy } from './use-permission-policy'
+import type { RewindResult } from './chat'
 import { describeMode } from './permission-policy'
 import type { ExcelProfile } from './preferences'
 import { ImportCard, ImportStatus, Welcome, WelcomeHelp, useWorkbookImport } from './components/WorkbookImport'
@@ -51,6 +52,8 @@ export default function App() {
   const timer = useRef<number | undefined>(undefined)
   const binding=status.binding
   const bindingId=binding?.bindingId
+  const activeId=useRef(bindingId)
+  useLayoutEffect(()=>{activeId.current=bindingId},[bindingId])
   const available=!!binding?.valid && status.excel && status.watch && !status.watchError
   const permissionMode = describeMode(ready && binding?.valid ? permissions.policy : null)
   const ref = available ? reference(status.selection) : null
@@ -79,7 +82,7 @@ export default function App() {
   const refresh = useCallback(async (startup=false) => {
     const requested=revision.current
     const snapshot=await invoke<Status>('get_status')
-    if (requested===revision.current) setStatus(prev=>observeStatus(prev,snapshot,startup?snapshot.binding?.bindingId:undefined))
+    if (requested===revision.current) setStatus(prev=>observeStatus(prev,snapshot,startup && !prev.binding?snapshot.binding?.bindingId:undefined))
   },[])
   // Opening and watcher startup happen concurrently. Request a fresh frame
   // after the commit so a selection emitted between IPC replies is not lost.
@@ -92,6 +95,7 @@ export default function App() {
     if (!id || snapshot.binding?.bindingId!==id || (expected && !matchesRetry(snapshot.binding,expected)))
       throw Error(tr('无法核对新工作簿的绑定，请重新连接。','Could not verify the new workbook. Reconnect to continue.'))
     ++revision.current
+    setSession(n=>n+1)
     setReady(false)
     setRunning(false)
     setAccessError('')
@@ -101,6 +105,31 @@ export default function App() {
   const layoutBlocked = running ? tr('请等本轮结束或停止生成后再切换工作簿或布局。','Wait for this turn to finish or stop it before changing the workbook or layout.') :
     busy || accessPending ? tr('正在更新设置，请稍候。','Updating settings…') : ''
   const importer = useWorkbookImport(notify,layoutBlocked,bindingId,activate)
+  function onRewound(result:RewindResult) {
+    if (!binding) return
+    ++revision.current
+    setAccessError('')
+    setNotice('')
+    if (!result.workbookRestored) {
+      // The fork resets session-scoped access even on a read-only turn.
+      setStatus(prev=>prev.binding?.bindingId===binding.bindingId
+        ? {...prev,binding:{...prev.binding,copyAccess:false}} : prev)
+      void refresh().catch(e=>notify(String(e)))
+      return
+    }
+    const copy=restoredCopy(binding,result)
+    importer.restoreReport(copy?.report ?? null)
+    setLayoutError('')
+    setDismissed('')
+    setStatus(prev=>{
+      if (prev.binding?.bindingId!==binding.bindingId) return prev
+      if (copy) return observeStatus(prev,copy.status,copy.report.bindingId)
+      // The host changed sessions but the returned identity cannot be verified.
+      // Never keep sending against the old workbook or guess another target.
+      return {...prev,selection:null,watch:false,excel:false,binding:{...prev.binding,valid:false,
+        copyAccess:false,reason:'无法核对恢复副本，请重新连接。'}}
+    })
+  }
   const switching = busy || !!importer.progress || accessPending
   const showWorkspace = !binding && wide
   const error = layoutError || status.dockError
@@ -136,7 +165,9 @@ export default function App() {
     if (!isTauri()) return
     const handlers = [
       listen<Status>('status', event => {
-        revision.current++
+        // A late frame from the previous workbook must not cancel a fresh
+        // get_status for the restored watcher when it is still starting.
+        if (event.payload.binding?.bindingId===activeId.current) revision.current++
         setStatus(prev=>observeStatus(prev,event.payload))
       }),
       listen<ExcelSelection | null>('selection_changed', event => {
@@ -246,9 +277,9 @@ export default function App() {
         canAttach={ready && !!ref && !switching && !running} attach={()=>attach.current()}
         retry={switching || !isTauri() || running ? undefined : ()=>act('restart_watch')}/>}
       {binding ? <ChatPane binding={binding} available={available} editing={excelBusy(status.watchError)} preferences={profile?.preferences}
-          key={binding.bindingId+'-'+session} ref={chat} selection={ref ? status.selection : null}
+          key={session} ref={chat} selection={ref ? status.selection : null}
           report={report} importing={switching} hideReport={hideReport} onRunning={setRunning}
-          onRestored={()=>void refresh().catch(e=>notify(String(e)))}
+          onRewound={onRewound}
           onReady={setReady} notify={notify} reset={newChat}/> :
         <div className="unbound">{wide ? <WelcomeHelp/> : welcome}</div>}
       {choosing && <WorkbookPicker close={()=>setChoosing(false)} binding={binding} connect={importer.connect}/>}

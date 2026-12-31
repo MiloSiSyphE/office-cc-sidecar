@@ -101,6 +101,7 @@ fn check_report_fields(packet: &Value, copy: &Path, expected_name: &str) -> Resu
     Ok(())
 }
 
+#[cfg(test)]
 fn run_bridge(mut command: Command, copy: &Path, progress: impl Fn(&str)) -> Result<Value, String> {
     command.arg("--import").arg(copy);
     inspect(command, copy, None, progress)
@@ -265,6 +266,22 @@ impl Owner {
             events,
         }
         .receive(progress)
+    }
+    // Once anchored the STA only emits a terminal event. Its pipe can
+    // close before the process exits, e.g. while a new Claude session starts.
+    pub fn require_live(&mut self) -> Result<(), String> {
+        if self.packet["event"] != "anchored" {
+            return Err(self.packet["error"]
+                .as_str()
+                .unwrap_or(TARGET_CHANGED)
+                .to_owned());
+        }
+        if !matches!(self.child.try_wait(), Ok(None))
+            || !matches!(self.events.try_recv(), Err(mpsc::TryRecvError::Empty))
+        {
+            return Err(TARGET_CHANGED.into());
+        }
+        Ok(())
     }
     pub fn original(&self) -> Option<&Value> {
         match &self.target {
@@ -536,7 +553,7 @@ pub mod win {
         original: Option<&str>,
         workspace: &Path,
         bridge: &Path,
-    ) -> Result<Value, String> {
+    ) -> Result<Owner, String> {
         let folder = tempfile::Builder::new()
             .prefix("recovered-")
             .tempdir_in(workspace)
@@ -558,11 +575,13 @@ pub mod win {
         }
         copy_native(source, &copy)?;
         let _ = folder.keep();
-        let mut command = Command::new(bridge);
-        command
-            .creation_flags(CREATE_NO_WINDOW.0)
-            .current_dir(workspace);
-        run_bridge(command, &copy, |_| {})
+        // Use the same persistent, independently verified STA as a normal
+        // copy import. Never find the restored workbook by name or focus.
+        spawn_owner(bridge, workspace, None, Some(&copy), |_| {})
+            .and_then(|mut owner| {
+                owner.require_live()?;
+                Ok(owner)
+            })
             .map_err(|e| format!("{e} 恢复副本位于 {}", copy.display()))
     }
 
@@ -721,6 +740,17 @@ mod tests {
         let listing = Owner::launch(command, Target::List, |_| {}).unwrap();
         assert_eq!(listing.packet["workbooks"], serde_json::json!([]));
         assert!(listing.retry(|_| {}).is_err());
+    }
+    #[test]
+    fn recovery_owner_must_survive_until_commit() {
+        let mut owner = retry_fixture(false, "once").unwrap();
+        assert!(owner.require_live().is_err());
+        let mut owner = owner.retry(|_| {}).unwrap();
+        owner.require_live().unwrap();
+        // Simulate a workbook closing while the Claude fork initializes.
+        drop(owner.child.stdin.take());
+        assert!(owner.child.wait().unwrap().success());
+        assert!(owner.require_live().is_err());
     }
     #[test]
     fn copy_failure_twice_uses_one_process_and_fresh_retry_tokens() {

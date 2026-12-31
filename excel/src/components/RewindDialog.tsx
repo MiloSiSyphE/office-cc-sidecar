@@ -81,7 +81,7 @@ export function RewindDialog({turn,hasDraft,preview,apply,done,close}:Props) {
             tr('仅回退最近一轮对话，工作簿保持不变。','Rewind the last chat turn only. The workbook will stay unchanged.')}</p>}
         </>}
         {data.warning && <p className="rewind-warning">{systemText(data.warning)}</p>}
-        <p>{hasDraft ? tr('上轮问题将替换当前草稿和引文。','The last prompt will replace your draft and quote. ') : tr('上轮问题将放回输入框，供你修改。','The last prompt will return to the input box for editing. ')}{data.hasSnapshot?tr('恢复副本需重新连接，旧引用和会话授权不会转移。','Reconnect the restored copy. Previous references and session permissions will not transfer.'):tr('引用保留。','Your references will be kept.')}</p>
+        <p>{hasDraft ? tr('上轮问题将替换当前草稿和引文。','The last prompt will replace your draft and quote. ') : tr('上轮问题将放回输入框，供你修改。','The last prompt will return to the input box for editing. ')}{data.hasSnapshot?tr('确认后自动固定恢复副本，保留之前的对话，清空旧引用和会话授权。','The restored copy will be pinned automatically. Earlier chat turns stay. Previous references and session permissions are cleared.'):tr('引用保留。','Your references will be kept.')}</p>
       </>}
       {!data && !error && <p role="status">{tr('正在读取上轮操作…','Loading previous activity…')}</p>}
       {error && <div className="turn-error" role="alert">{systemText(error.replace(/^Error: /,''))}</div>}
@@ -89,7 +89,7 @@ export function RewindDialog({turn,hasDraft,preview,apply,done,close}:Props) {
     <div className="approval-actions">
       <button disabled={busy} onClick={close}>{tr('取消','Cancel')}</button>
       <button className="primary" disabled={!data || busy} onClick={confirm}>
-        {busy ? tr('正在回退…','Rewinding…') : data?.hasSnapshot ? tr('回退并打开副本','Rewind and open copy') : tr('确认回退','Confirm rewind')}
+        {busy ? tr('正在回退…','Rewinding…') : data?.hasSnapshot ? tr('回退并固定副本','Rewind and pin copy') : tr('确认回退','Confirm rewind')}
       </button>
     </div>
   </Sheet>

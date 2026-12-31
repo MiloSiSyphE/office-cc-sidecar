@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest'
-import {bindingRetry,belongsTo,matchesRetry,observeSelection,observeStatus} from './binding'
+import {bindingRetry,belongsTo,matchesRetry,observeSelection,observeStatus,restoredCopy} from './binding'
 import type {Binding,ExcelSelection,Status} from './selection'
 import {appendReferences,replaceReference} from './references'
 import {previewChanges} from './reference-preview'
@@ -81,5 +81,50 @@ describe('Current binding alone owns the interaction',()=>{
     const details=describePermission({...scope,tool:'mcp__excel-live__set_dashboard_filters',input:{B3:'全站',E3:'全部',sheet:'直播看板'}})
     expect(details.scope).toBe('直播看板 · B3 · E3')
     expect(details.impact).toContain('B3 → 全站，E3 → 全部')
+  })
+})
+
+describe('Rewind handoff to a new copy of the same workbook',()=>{
+  const copy:Binding={...binding,bindingId:'b'.repeat(32),workbookId:'f'.repeat(64),
+    path:'C:/recovered/A.xlsx',excelPid:25,targetHwnd:'71',copyAccess:false}
+  const receipt={
+    id:42,workbookRestored:true,restoredPath:copy.path,
+    status:{...active,binding:copy,watch:false},
+    report:{...copy,sheets:1,formulas:2,tables:0,pivots:0,charts:0,issues:0,partial:false,findings:[]},
+  }
+  it('accepts a matching receipt before the watcher starts and discards old events',()=>{
+    const handoff=restoredCopy(binding,receipt)!
+    expect(observeStatus(active,receipt.status)).toBe(active)
+    const waiting=observeStatus(active,handoff.status,handoff.report.bindingId)
+    expect(waiting.binding).toEqual(copy)
+    expect(waiting.watch).toBe(false)
+    expect(waiting.selection).toBeNull()
+    expect(observeStatus(waiting,active)).toBe(waiting)
+    const selection={...original,bindingId:copy.bindingId,workbookId:copy.workbookId,targetHwnd:copy.targetHwnd}
+    const ready=observeStatus(waiting,{...waiting,watch:true,selection})
+    expect(ready.selection).toEqual(selection)
+    expect(observeSelection(ready,original)).toBe(ready)
+    expect(observeStatus(ready,{...active,binding:{...binding,valid:false}})).toBe(ready)
+    expect(restoredCopy(copy,receipt)).toBeNull()
+  })
+  it('refuses stale, partial and inconsistent host receipts',()=>{
+    expect(restoredCopy(binding,{...receipt,workbookRestored:false})).toBeNull()
+    expect(restoredCopy(binding,{...receipt,status:undefined})).toBeNull()
+    expect(restoredCopy(binding,{...receipt,report:undefined})).toBeNull()
+    expect(restoredCopy(binding,{...receipt,report:{...receipt.report,workbookId:undefined}})).toBeNull()
+    expect(restoredCopy(binding,{...receipt,report:{...receipt.report,excelPid:undefined}})).toBeNull()
+    expect(restoredCopy(binding,{...receipt,restoredPath:binding.path})).toBeNull()
+    for(const [field,value] of Object.entries({bindingId:binding.bindingId,workbookId:binding.workbookId,
+      excelPid:binding.excelPid,targetHwnd:binding.targetHwnd,path:binding.path,name:'other.xlsx'})) {
+      expect(restoredCopy(binding,{...receipt,report:{...receipt.report,[field]:value}})).toBeNull()
+    }
+  })
+  it('never reuses an old identity, the original workbook or an earlier approval',()=>{
+    for(const change of [{bindingId:binding.bindingId},{workbookId:binding.workbookId},{path:binding.path.toLowerCase()},
+      {kind:'original' as const},{valid:false},{copyAccess:true}]) {
+      const candidate={...copy,...change}
+      expect(restoredCopy(binding,{...receipt,restoredPath:candidate.path,
+        report:{...receipt.report,...change},status:{...receipt.status,binding:candidate}})).toBeNull()
+    }
   })
 })

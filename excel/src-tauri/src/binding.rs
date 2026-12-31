@@ -65,6 +65,30 @@ impl Binding {
             session: None,
         })
     }
+    // A restored file is a new workbook even when its display name is identical.
+    // No caller-supplied path or selection participates in this transition.
+    pub fn rewind_target(&self, report: Option<&Value>) -> Result<Self, String> {
+        if !self.valid {
+            return Err(LOST.into());
+        }
+        let mut book = match report {
+            Some(report) => {
+                let copy = Binding::from_report(report, None)?;
+                if copy.binding_id == self.binding_id
+                    || copy.workbook_id == self.workbook_id
+                    || copy.path.eq_ignore_ascii_case(&self.path)
+                {
+                    return Err("未能验证恢复副本的独立身份。".into());
+                }
+                copy
+            }
+            None => self.clone(),
+        };
+        book.copy_access = false;
+        book.session = None;
+        Ok(book)
+    }
+
     pub fn active(&self, id: &str) -> bool {
         self.valid && self.binding_id == id
     }
@@ -104,6 +128,47 @@ mod tests {
     fn book() -> Value {
         json!({"event":"anchored","bindingId":"a".repeat(32),"workbookId":"b".repeat(64),"targetHwnd":"25","excelPid":3,"name":"A.xlsx","path":"C:/A.xlsx"})
     }
+    #[test]
+    fn rewind_keeps_read_only_identity_but_only_accepts_a_new_verified_copy_for_writes() {
+        let mut original = Binding::from_report(&book(), None).unwrap();
+        original.session = Some(7);
+        original.copy_access = true;
+        let read = original.rewind_target(None).unwrap();
+        assert!(read.allows(&original.context()));
+        assert!(read.session.is_none() && !read.copy_access);
+
+        let mut report = book();
+        report["path"] = json!("C:/recovered-1/A.xlsx");
+        report["bindingId"] = json!("c".repeat(32));
+        report["workbookId"] = json!("d".repeat(64));
+        report["targetHwnd"] = json!("29");
+        report["excelPid"] = json!(4);
+        for field in ["path", "bindingId", "workbookId"] {
+            let mut stale = report.clone();
+            stale[field] = book()[field].clone();
+            assert!(original.rewind_target(Some(&stale)).is_err());
+        }
+        let mut failed = report.clone();
+        failed["event"] = json!("anchor_failed");
+        assert!(original.rewind_target(Some(&failed)).is_err());
+        assert_eq!(original.session, Some(7));
+        assert!(original.active(&"a".repeat(32)) && original.copy_access);
+        let mut copy = original.rewind_target(Some(&report)).unwrap();
+        assert_eq!(copy.kind, "copy");
+        assert!(copy.session.is_none() && !copy.copy_access);
+        report["workbook"] = report["name"].clone();
+        assert!(copy.allows(&report));
+        assert!(!copy.allows(&original.context()));
+        copy.session = Some(8);
+        copy.end_session(7);
+        assert_eq!(copy.session, Some(8));
+        let direct = Binding::from_report(&book(), Some(&book())).unwrap();
+        assert_eq!(direct.rewind_target(None).unwrap().kind, "original");
+        assert_eq!(direct.rewind_target(Some(&report)).unwrap().kind, "copy");
+        original.invalidate("closed".into());
+        assert!(original.rewind_target(Some(&report)).is_err());
+    }
+
     #[test]
     fn matching_path_or_hwnd_cannot_reacquire_a_lost_book() {
         let mut b = Binding::from_report(&book(), None).unwrap();

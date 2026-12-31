@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Excel Live Sidecar",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "identifier": "com.milosisyphe.excellive",
   "build": {
     "beforeDevCommand": "npm run dev",

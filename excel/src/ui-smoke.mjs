@@ -100,7 +100,7 @@ try {
             state.binding={...candidate,bindingId,workbookId:'1'.repeat(64),kind:'original',copyAccess:false,valid:true}
             state.excel=true
             state.watch=true
-            state.selection={...state.selection,workbook:candidate.name,bindingId,targetHwnd:candidate.targetHwnd}
+            state.selection={...state.selection,workbook:candidate.name,workbookId:state.binding.workbookId,bindingId,targetHwnd:candidate.targetHwnd}
             emitTest('status',structuredClone(state))
             return {bindingId,...candidate,sheets:1,formulas:12,tables:3,pivots:0,charts:0,issues:0,partial:false,findings:[]}
           }
@@ -228,18 +228,24 @@ try {
             window.priorChat = window.sendChat
             priorChat({event:'exit',code:0})
             window.sendChat = next
-            if(preview.hasSnapshot) window.lastReport={
-              name:state.selection.workbook,path:'C:\\Lab\\recovered-123\\'+state.selection.workbook,targetHwnd:'191',
-              sheets:3,formulas:20,tables:1,pivots:0,charts:0,issues:0,partial:false,findings:[],
-            }
+            state.binding.copyAccess=false
             if (preview.hasSnapshot) {
-              state.binding.valid=false
-              state.binding.reason='已恢复副本，请明确选择新工作簿。'
-              state.binding.copyAccess=false
-              emitTest('status',structuredClone({...state,excel:false,watch:false,selection:null}))
+              // Same filename, different owner. The host may emit the new
+              // binding before the RPC reply and the watcher may start later.
+              state.binding={name:state.binding.name,path:'C:\\Lab\\recovered-123\\'+state.binding.name,
+                targetHwnd:'191',excelPid:486,bindingId:'e'.repeat(32),workbookId:'7'.repeat(64),
+                kind:'copy',copyAccess:false,valid:true}
+              state.selection=null
+              state.watch=false
+              window.lastReport={...state.binding,event:'anchored',sheets:3,formulas:20,
+                tables:1,pivots:0,charts:0,issues:0,partial:false,findings:[]}
+              window.completeReport=structuredClone(lastReport)
+              emitTest('status',structuredClone(state))
+              return {id:args.id+1,workbookRestored:true,restoredPath:lastReport.path,
+                backupPath:'C:\\Lab\\before.xlsx',status:structuredClone(state),report:structuredClone(lastReport)}
             }
-            return {id:args.id+1,workbookRestored:preview.hasSnapshot,restoredPath:preview.hasSnapshot ? lastReport.path : undefined,
-              backupPath:preview.hasSnapshot ? 'C:\\Lab\\before.xlsx' : undefined}
+            emitTest('status',structuredClone(state))
+            return {id:args.id+1,workbookRestored:false}
           }
           case 'chat_interrupt': chatTest({ type:'result', is_error:true }); break
 
@@ -928,7 +934,7 @@ try {
   assert.equal((await calls('chat_rewind')).length,0)
   await page.evaluate(()=>{window.rejectRewind=true})
   await button('回退上轮').click()
-  await button('回退并打开副本').click()
+  await button('回退并固定副本').click()
   await page.getByText('工作簿已切换。').waitFor()
   await button('取消').click()
   assert.equal(await page.locator('.chat-turn').count(),4)
@@ -1417,24 +1423,61 @@ try {
   await button('回退上轮').waitFor()
   await page.evaluate(()=>{window.preview={turnId:47,workbook:state.binding.name,hasSnapshot:true,
     operations:[{seq:1,phase:'succeeded',tool:'set_dashboard_filters',sheet:'直播看板',range:'B3,E3',mutating:true}]}})
+  const beforeRewind=await page.evaluate(()=>structuredClone(state))
+  assert(beforeRewind.binding.copyAccess)
+  const startsBeforeRestore=(await calls('chat_start')).length
+  const stopsBeforeRestore=(await calls('chat_stop')).length
   await button('回退上轮').click()
-  await button('回退并打开副本').click()
+  await button('回退并固定副本').click()
+  await page.locator('.rewind-receipt').filter({hasText:'已固定恢复副本'}).waitFor()
   await page.getByText('恢复副本路径').waitFor()
-  await page.getByText('已暂停',{exact:true}).waitFor()
+  await page.locator('.chat-phase').filter({hasText:'新会话 13'}).waitFor()
+  const restoredPath='C:\\Lab\\recovered-123\\CBT_Live_Raw.xlsx'
+  assert.equal(await button('查看固定工作簿').getAttribute('title'),restoredPath)
+  assert.equal(await page.locator('.book-type').innerText(),'副本')
+  assert.equal(await input.inputValue(),'同时恢复站点为全站、品类为全部。')
+  assert.equal(await page.locator('.chat-turn').count(),1)
+  await page.getByText('N3 显示净成交额。').waitFor()
+  assert.equal(await pins.count(),0)
+  assert.equal(await button('管理副本权限').getAttribute('data-active'),'false')
+  // The new document is pinned, but no sends or stale reference attachments
+  // are permitted until its own watcher is ready.
   assert(await button('发送').isDisabled())
-  assert(await button('回退上轮').isDisabled())
-  assert.equal(await button('管理副本权限').count(),0)
-  const paused=(await calls('chat_start')).length
-  await page.evaluate(()=>{
-    const copy=structuredClone(state)
-    copy.binding.valid=true
-    emitTest('status',copy)
-    emitTest('selection_changed',copy.selection)
-  })
-  assert.equal((await calls('chat_start')).length,paused)
   assert.equal(await button('添加引用').count(),0)
-  await screenshot('restored-paused')
-  await button('重新连接').click()
+  await page.evaluate(old=>{
+    state.watch=true
+    state.selection={...old.selection,bindingId:state.binding.bindingId,targetHwnd:state.binding.targetHwnd,
+      workbookId:state.binding.workbookId,address:'E3',preview:[['腕表']]}
+    emitTest('status',structuredClone(state))
+    emitTest('status',old)
+    emitTest('selection_changed',old.selection)
+    emitTest('attach_selection',old.binding.bindingId)
+    priorChat({event:'exit',code:1})
+  },beforeRewind)
+  await page.locator('.capsule').filter({hasText:'@直播看板!E3'}).waitFor()
+  assert.equal(await button('查看固定工作簿').getAttribute('title'),restoredPath)
+  assert.equal(await pins.count(),0)
+  assert(await button('发送').isEnabled())
+  assert(await button('回退上轮').isEnabled())
+  assert.equal((await calls('chat_start')).length,startsBeforeRestore)
+  assert.equal((await calls('chat_stop')).length,stopsBeforeRestore)
+  await screenshot('restored-pinned')
+  await button('查看导入诊断').click()
+  await page.locator('.import-card').getByTitle(restoredPath).waitFor()
+  await button('收起诊断').click()
+  await button('添加引用').click()
+  await pins.first().waitFor()
+  await input.fill('只读检查恢复副本的 E3。')
+  await button('发送').click()
+  await button('停止生成').waitFor()
+  const followUp=(await calls('chat_send')).at(-1)
+  assert.equal(followUp.id,13)
+  assert.deepEqual(followUp.references.map(r=>[r.selection.bindingId,r.selection.workbookId,r.selection.address]),
+    [['e'.repeat(32),'7'.repeat(64),'E3']])
+  await chat({type:'result',subtype:'success',result:'恢复副本中的品类为腕表。'})
+  await page.getByText('恢复副本中的品类为腕表。').waitFor()
+  // A user-initiated switch must still discard the previous chat.
+  await button('连接工作簿').click()
   await page.getByRole('radio').nth(1).check()
   await button('连接原件').click()
   await button('收起诊断').click()
