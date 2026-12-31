@@ -23,7 +23,7 @@ class SpecTests(unittest.TestCase):
             self.assertCountEqual(ids, expected, path)  # Also catches duplicate rows.
 
     def test_relative_links(self):
-        pages = [ROOT / "README.md", ROOT / "AGENTS.md"]
+        pages = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "CHANGELOG.md"]
         for folder in ("docs", "templates"):
             pages.extend((ROOT / folder).rglob("*.md"))
         for page in pages:
@@ -66,16 +66,22 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(done, {"inspect", "sample", "apply", "verify"})
         self.assertEqual(plan["steps"][-1]["stepId"], "verify")
 
-    def test_archived_release(self):
+    def test_archived_release_071(self):
+        self.check_archives("0.7.1")
+
+    def test_archived_release_072(self):
+        self.check_archives("0.7.2", ["WebView2Loader.dll"])
+
+    def check_archives(self, version, extra_runtime=()):
         # The extracted excel/ working tree may evolve independently of this release.
-        folder = ROOT / "releases/excel/v0.7.1"
-        base = "Excel Live Sidecar v0.7.1"
+        folder = ROOT / f"releases/excel/v{version}"
+        base = f"Excel Live Sidecar v{version}"
         slug = base.replace(" ", "-")
         archives = {
             slug + "-Windows-x64.zip": (base, [
                 base + ".exe", "bin/ExcelComBridge.exe", "CBT_Live_Raw.xlsx",
                 "Tutorial.html", "README.txt", "resources/AGENT_WORKFLOW_SPEC.md",
-                "resources/pty-LICENSE.txt",
+                "resources/pty-LICENSE.txt", *extra_runtime,
             ]),
             slug + "-source.zip": (slug, [
                 "README.md", "build.ps1", "package.json", "src/App.tsx",
