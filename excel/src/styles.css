@@ -1,0 +1,188 @@
+@import "tailwindcss" source(".");
+
+:root {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color: #172235;
+  background: #f7f9fc;
+  color-scheme: light;
+  font-synthesis: none;
+  --accent: #365acb;
+  --muted: #3c4c66;
+  --rule: #dce3ee;
+  --terminal: #15191e;
+}
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+main { user-select: none; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+button:focus-visible { outline: 2px solid #365acb; outline-offset: 2px; }
+button:not(:disabled):active { transform: translateY(1px); }
+.toolbar { flex-shrink: 0; min-height: 46px; }
+.connection-dot, .status-dot {
+  display: block;
+  background: #c5954d;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.connection-dot { position: absolute; bottom: 0; right: -1px; outline: 2px solid #f7f9fc; }
+.connection-dot.online { background: #365acb; }
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  width: 29px;
+  height: 28px;
+  color: #3c4c66;
+}
+.tool:not(:disabled):hover { background: #e9edf4; }
+.tool[aria-pressed="true"] { background: #eef3ff; color: var(--accent); }
+.tool[aria-pressed="true"]:hover { background: #e0e9ff; }
+.tool.split {
+  border: 1px solid var(--rule);
+  background: white;
+  width: auto;
+  gap: 5px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+.selection { flex-shrink: 0; color: var(--muted); }
+.watch-message {
+  background: #fff6e5;
+  border: 1px solid #ecd5a8;
+  color: #804b14;
+}
+.capsule {
+  height: 38px;
+  border-radius: 12px;
+  background: #eef3ff;
+  color: #27479f;
+  border: 1px solid #c4d4fa;
+  padding: 0 10px;
+}
+.capsule:not(:disabled):hover { background: #e0e9ff; border-color: #859ee6; }
+.capsule:disabled { opacity: 1; }
+.capsule:disabled kbd, .capsule:disabled svg:last-child { opacity: .52; }
+.capsule[data-empty="true"] {
+  color: var(--muted);
+  border: 1px dashed #c9d2e1;
+  background: #f3f6fa;
+}
+.capsule kbd {
+  padding: 1px 5px;
+  background: #ffffffb3;
+  border: 1px solid #27479f2b;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  font: 11px/15px Consolas, monospace;
+}
+.dimensions { color: #27479f; max-width:32%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.selection button:not(.capsule):enabled:hover { color: var(--accent); }
+.toggle {
+  width: 28px;
+  height: 16px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #79869a;
+}
+.toggle::before {
+  content: "";
+  display: block;
+  background: white;
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+}
+[aria-checked="true"] .toggle { background: var(--accent); }
+[aria-checked="true"] .toggle::before { transform: translateX(12px); }
+.preview {
+  margin-bottom: 12px;
+  border: 1px solid var(--rule);
+  background: white;
+  font-size: 12px;
+}
+.preview td { height: 23px; padding-inline: 7px; color: #172235; user-select: text; }
+.preview th {
+  height: 19px;
+  background: #f3f6fa;
+  font: 11px Consolas, monospace;
+  color: #3c4c66;
+  text-align: center;
+}
+.preview tr > * + * { border-left: 1px solid var(--rule); }
+.preview tbody tr > * { border-top: 1px solid var(--rule); }
+.terminal-pane { color-scheme: dark; background: var(--terminal); color: #e9edf4; }
+.terminal-heading { background: #1b2127; border-bottom: 1px solid #2b333b; }
+.terminal-heading > svg { color: #a7bdff; }
+.terminal-heading [role="status"] { color: #b4bfce; }
+.status-dot.running { background: #a7bdff; }
+.status-dot.closed { background: #ee9c89; }
+.terminal-heading .tool { color: #c9d2e1; }
+.terminal-heading .tool:enabled:hover { background: #333e45; }
+.terminal-host { margin: 9px 3px 6px 11px; }
+.terminal-host .xterm { height: 100%; }
+.terminal-host .xterm .xterm-viewport { background-color: var(--terminal); }
+.session-message {
+  background: #382d26;
+  color: #f1d5b7;
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 10px 12px;
+  max-height: 40%;
+  overflow: auto;
+  user-select: text;
+}
+.session-message button { color: #ffe5c1; font-weight: 600; }
+footer {
+  min-height: 28px;
+  color: #adb9c1;
+  background: #1b2127;
+  border-top: 1px solid #2b333b;
+  font-size: 11px;
+}
+.export-logs {
+  display:flex;align-items:center;gap:5px;flex-shrink:0;padding:5px 4px;margin-left:auto;
+  font-size:12px;font-weight:550;color:#c9d2e1;border-radius:5px;
+}
+.export-logs:hover {background:#303b40}
+.chat-foot .export-logs {color:#27479f}
+.chat-foot .export-logs:hover {background:#eef3ff}
+.notice {
+  position: fixed;
+  inset: auto 12px 36px;
+  background: #fdf8ed;
+  color: #704628;
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 8px 12px;
+  box-shadow: 0 3px 12px #0003;
+  z-index: 5;
+  user-select: text;
+  max-height: 40vh;
+  overflow: auto;
+}
+.workspace .notice {left:auto;max-width:calc(clamp(348px,32vw,530px) - 24px)}
+@media (max-height: 450px) {
+  .preview tbody tr:nth-child(n+2) { display: none; }
+  .toolbar { min-height: 38px; }
+  .capsule { height: 32px; }
+}
+@media (max-width: 330px) {
+  .tool.split span, .capsule > span:last-child svg { display: none; }
+  .capsule { gap: 5px; }
+  footer { padding-inline: 6px; }
+}
+.object-preview {overflow:auto;max-height:min(134px,18vh);scrollbar-width:thin;scrollbar-color:#c9d2e1 transparent;border-radius:8px}
+.object-preview div {display:grid;grid-template-columns:64px 1fr;align-items:stretch;background:white}
+.object-preview div+div {border-top:1px solid #e9edf4}
+.object-preview div[data-selected=true] {background:#eef3ff}
+.object-preview dt {background:#f3f6fa;color:#3c4c66;border-right:1px solid #e9edf4}
+.object-preview dd,.object-preview dt {padding:4px 9px;line-height:1.4}
+.object-preview dd {overflow-wrap:anywhere;user-select:text;color:#172235}
+@media(max-height:450px){.object-preview {max-height:44px}}
+
+.permission-mode {flex:none;padding:2px 6px;border-radius:5px;border:1px solid #cfdbf2;background:#f4f7ff;color:#3654a3;white-space:nowrap;font-weight:550}
+.permission-mode:hover {background:#e6edff}
+.toolbar .preferences-open {position:relative}
+.toolbar .preferences-open svg+svg {position:absolute;top:1px;right:0;color:#a24908;background:#fff4e3;border-radius:50%}

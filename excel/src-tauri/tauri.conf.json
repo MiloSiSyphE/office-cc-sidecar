@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Excel Live Sidecar",
+  "version": "0.7.1",
+  "identifier": "com.milosisyphe.excellive",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{
+      "label": "main",
+      "title": "Excel Live Sidecar",
+      "width": 420, "height": 760, "minWidth": 280, "minHeight": 300,
+      "dragDropEnabled": true, "resizable": true, "center": true, "backgroundColor": "#f7f9fc"
+    }],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' asset: data:; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "publisher": "milzhuang",
+    "copyright": "Author: milzhuang",
+    "active": true, "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "externalBin": ["binaries/excel-com-bridge"],
+    "resources": ["resources/AGENT_WORKFLOW_SPEC.md"],
+    "windows": {
+      "webviewInstallMode": {"type":"downloadBootstrapper","silent":true},
+      "nsis": {"installMode":"currentUser","languages":["SimpChinese","English"],"displayLanguageSelector":true}
+    }
+  }
+}

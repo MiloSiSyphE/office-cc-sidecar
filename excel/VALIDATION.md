@@ -1,0 +1,61 @@
+# Excel Live Sidecar v0.7.1 测试记录
+
+作者 **milzhuang**　·　2026 年 12 月 31 日　·　Windows x64 免安装测试版
+
+本次优先解决 v0.7.0 无法固定工作簿的问题，并增加中英文切换。已完成交叉编译、可移植测试、界面模拟和压缩包校验。**发布阻断项仍需 Windows 桌面 Excel 实测。** 现有结果不能证明实际绑定、看板、审批次数或回退已经通过。
+
+## 先验证固定，再测看板
+
+1. 确认来源可信、组织允许运行未签名应用。右键 ZIP，打开「属性」，如有「解除锁定 / Unblock」则勾选并应用。全部解压到新的本机目录，保留 bin 和 resources。
+2. 运行 Excel Live Sidecar v0.7.1.exe。默认中文。首页与设置应显示「作者 milzhuang」。点工具栏或设置里的 EN 可切到英文，点「中文」切回。设置保存在本机 WebView。系统控件、原始外部错误、工作簿内容、对话原文、偏好文本和离线教程保留原语言。
+3. 点「＋」导入随包 CBT_Live_Raw.xlsx。应只打开一份新工作副本，顶部显示「已固定」、文件名和「副本」。先选 Raw 的 B2，确认 Chat 的预览随之更新。切换 Excel 窗口，检查固定文件名与预览仍指向这份副本。
+4. 若显示「Excel 已打开，但固定失败」，展开卡片查看路径、进程、窗口、阶段和 HRESULT。先关闭 Excel 模态弹窗并退出单元格编辑。点「重试固定已有副本」，不要再次点「＋」。原件对应「重试固定所选原件」。重试不得新建副本或新开 Excel。关闭、另存或重开同路径文件后，必须拒绝接管替代实例。
+5. 打开一份已保存的样本，用「连接」选择指定路径、进程和窗口。应显示「原件」。本入口会直接编辑所选文件，不提供副本放行。用另一个同名工作簿测试前台切换，确认不读写另一份。
+6. 在练习副本的 Raw 表手动隐藏第 5、9 行及 C 列。重新诊断应有 2 行、1 列，三个地址都能看到。重复一次，再取消隐藏复查 0 行、0 列。失败范围应显示未知，不能计入 0。
+7. 回到一份干净的工作副本，打开「副本权限」勾选「本次会话放行此副本的 Excel 操作」，点「完成」。选择「高级」，发送 Tutorial.html 首页唯一的综合看板指令。先等完成再动控件。此流程仍需记录实际耗时、弹窗和失败次数。
+
+| W09 复核场景 | 样本基准 | 桌面验收位置 |
+| --- | ---: | --- |
+| UK、全部品类 | USD 6,594.24 | 联动计算 D10 |
+| UK、腕表、支付单量 | 26 单 | 联动计算 H10 和右图第 9 个点 |
+| 全站、全部品类 | USD 22,748.31 | 联动计算 D10 |
+
+这些是原始样本和独立公式重算的参照值。未将它们记为桌面看板已通过。另测只固定 B3 后要求恢复站点和品类，需要先询问是否追加 E3。确认前两格应都不改变。
+
+## 证据和修正
+
+v0.7.0 的五次界面尝试都没有进入已固定状态。两份手动连接异常栈均在检查 Raw 之后失败，错误为 IRunningObjectTable.Register 的 0x80070057。导入入口的报错文本相同，未取得单独的导入调用栈。工作簿列表成功区分两份同名副本，文件完整性检查通过。故障发生时尚未发送模型请求。
+
+旧版直接向运行对象表注册 Excel 进程提供的工作簿代理。这与跨进程代理用于表封送时可能返回 E_INVALIDARG 的已知限制相符。现场未对每个参数做隔离实验，尚不能确认唯一原因。参考 [Microsoft KB 148374 存档](https://ftp.zx.net.nz/pub/archive/ftp.microsoft.com/MISC/KB/en-us/148/374.HTM)、[对象注册](https://learn.microsoft.com/en-us/windows/win32/api/objidl/nf-objidl-irunningobjecttable-register)和[绑定上下文参数](https://learn.microsoft.com/en-us/windows/win32/api/objidl/nf-objidl-ibindctx-registerobjectparam)。
+
+v0.7.1 用桥接 STA 本地创建的 IBindCtx 保存 Workbook，运行对象表只注册该上下文。仍使用 ItemMoniker 和标志 1。注册后读回参数，在同一 STA 比较 IUnknown，再通过独立只读桥接进程执行监听器和 MCP 使用的连接检查。核对完成后才发布绑定。校验不通过时不退回前台工作簿。重试仅向持有原工作簿的同一桥接进程发命令，核对身份并重新诊断。退出时先使存活标志失效，随后撤销注册并释放引用。
+
+## 实际运行的测试
+
+| 项目 | 结果和边界 |
+| --- | --- |
+| 构建及归档 | 两份 EXE 均为 Windows x64 PE。ZIP 7 个成员经过解压、CRC 和逐文件校验。主程序版本信息与桥接托管程序集有 milzhuang 署名。未签名 |
+| C# | 854 项检查通过，其中 73 项覆盖注册、读回、错误、身份不符、撤销和重试。注册接口使用替身，不模拟 Windows 对象封送本身 |
+| Rust | 61 项可移植测试通过，包含原进程重试、旧令牌、原件与副本隔离、日志字段筛选。Windows 目标 Clippy 无警告，测试程序交叉编译通过 |
+| 前端 | 52 项单元测试通过。Chromium 加载生产构建，模拟 Tauri 通信验证中文默认、切换和重载、草稿、权限、重试、样式、引用和回退界面。设置页另测 300 至 420 像素宽度 |
+| v0.7.0 证据回放 | 将 report.jsonl 中实际 findings、visibility、issues、partial 和 failures 输入模拟诊断回包。重复显示 Raw!5:5、Raw!9:9 和 Raw!C:C。追问包含两个隐藏行范围和 C 列。独立诊断计数 2 和 1 来自原实测 |
+| Claude Code | 从发布包解出 ExcelComBridge.dll，与构建文件逐字节一致。用本机 CLR 跑协议测试，Claude Code 2.1.358 返回 auto 和连接成功，识别 v0.7.1 的 49 个工具。权限流程使用模拟模型和 Excel 工具响应 |
+| 公式 | HyperFormula 3.1.0 独立计算 82 组、13,642 项断言通过。72 个看板公式、131 个计算表公式。约 0.84 秒，不计模型和 Excel |
+| 教程 | 22 个页面、16 张模拟界面示例。1366、390、320 像素检查通过，复制指令、打印、示例筛选及内嵌 Raw 下载一致性通过 |
+
+## 日志和 Windows 复测
+
+底部「导出日志」保存 JSONL。重点查看 binding.failed 的 stage 和 hresult，以及 binding.retry、binding.verified、binding.closed。register 代表注册，readback 代表取回，identity 代表对象比对，probe 代表独立进程校验。readback 与 identityMatched 均为 true 且结果为 ready 才应出现已固定。正常撤销检查 revoked 和 cleanupHresult。若出现 binding.cleanup_unconfirmed，请保留该记录。此批日志不包含原始路径与工作簿名，分享完整日志前仍应检查敏感信息。
+
+开发者可在 Windows 解压源码并构建，或把下面的 -Bridge 路径改为便携包 bin 目录内的 ExcelComBridge.exe。第一个脚本仅用临时样本副本，检查导入、直接连接、独立身份读回、两个注册分别撤销和过期 ID 拒绝。第二个脚本使用隔离测试工作簿验证同名和跨窗口读写。运行时无需向 Claude 发送提问。
+
+```powershell
+powershell.exe -NoProfile -STA -File .\scripts\anchor-rot-smoke.ps1 -Bridge .\artifacts\ExcelComBridge.exe
+powershell.exe -NoProfile -STA -File .\scripts\anchor-smoke.ps1 -Bridge .\artifacts\ExcelComBridge.exe
+```
+
+## 文件校验
+
+- Excel-Live-Sidecar-v0.7.1-Windows-x64.zip 共 34,817,396 字节。
+- SHA-256 为 `457083c715af796176e119aea53df880a6f1bd992b5bce6253ea1af44c1eeb0a`。
+- 原始样本仍为 144 行、12 列、12 周。没有随包分发实测用户日志、原始机器路径或隐藏样例中的用户元数据。

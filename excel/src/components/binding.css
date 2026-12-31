@@ -1,0 +1,54 @@
+.binding-strip {display:flex;align-items:center;gap:6px;flex:none;padding:2px 12px 5px;background:#f7f9fc}
+.binding-summary,.quick-access,.connect-book,.book-loading,.book-actions button,.workbook-list b,.copy-access label {display:flex;align-items:center;gap:6px}
+.binding-summary {min-width:0;flex:auto;text-align:left;font-size:12px;color:#375581;padding:3px 2px;border-radius:5px}
+.binding-summary b,.binding-summary svg,.book-type,.quick-access,.connect-book {flex:none;white-space:nowrap}
+.binding-summary strong {font-size:13px;font-weight:620;color:#1b2538}
+.binding-summary b {font-weight:550}
+.binding-summary:hover,.quick-access:hover {background:#e9eef9}
+.binding-strip[data-paused=true] .binding-summary {color:#8c481e}
+.book-type,.quick-access {font-size:11px;line-height:18px;border-radius:5px;padding:1px 6px}
+.book-type {background:#fff1dc;color:#84421c}
+.book-type[data-copy=true] {background:#e7edfa;color:#3d547e}
+.quick-access {margin-left:auto;color:#304c9e;border:1px solid #cedbf4;background:white}
+.quick-access[data-active=true] {background:#fff2db;color:#874a1a;border-color:#ebd0af}
+.connect-book {font-size:12px;color:#2e4a94;font-weight:550;padding:5px;border-radius:6px}
+.connect-book:enabled:hover {background:#e9eef9}
+.toolbar .tool-set {margin-left:auto}
+.binding-details,.chat-dialog .workbook-list label,.copy-access,.book-loading {border:1px solid #dce3ef;border-radius:9px;padding:10px;margin-block:10px;overflow-wrap:anywhere}
+.binding-details {background:#f7f9fc;user-select:text}
+.binding-details p {unicode-bidi:plaintext}
+.copy-access {background:#f8faff}
+.copy-access label {font-size:13px;font-weight:600;margin-bottom:4px;cursor:pointer;text-align:left}
+.copy-access input,.workbook-list input {accent-color:#365acb;flex:none}
+.copy-access p+p {margin-top:4px}
+.copy-access [role=alert],.chat-dialog .book-problem,.chat-dialog .switch-notice {color:#89401a;margin-top:6px;overflow-wrap:anywhere;user-select:text}
+.workbook-list {overflow:auto;max-height:45vh}
+.workbook-list span {min-width:0}
+.workbook-list label {cursor:pointer;display:flex;gap:10px}
+.workbook-list b {font-weight:600}
+.workbook-list b svg {color:#39539a;flex:none}
+.workbook-list small {display:block;margin-top:3px;color:#52607b;font-size:12px;unicode-bidi:plaintext}
+.chat-dialog .workbook-list label[data-selected=true] {border-color:#6589e6;background:#f2f6ff}
+.book-actions button:first-child {margin-right:auto}
+.book-actions button {white-space:nowrap}
+.explicit-hint {color:#66748b;font-size:11px}
+html:lang(en) .object-preview div {grid-template-columns:98px minmax(0,1fr)}
+html:lang(en) .book-actions {flex-wrap:wrap}
+html:lang(en) .book-actions button {padding-inline:8px}
+html:lang(en) .selection .explicit-hint {text-align:right;padding-left:8px}
+.binding-paused {overflow-wrap:anywhere}
+.binding-paused button {flex:none;font-weight:550}
+.unbound {padding:5px 16px;overflow:auto;min-height:0;flex:auto}
+.welcome .open-book {justify-content:center;padding:10px;border-radius:8px;border:1px solid #d9e1f0;background:#fff;font-size:13px;display:flex;align-items:center;gap:7px;color:#27479f}
+.welcome .open-book:enabled:hover {background:#f4f7ff}
+@media(max-width:410px){.toolbar .tool-set button.split span{display:none}}
+@media(max-width:345px){
+  .binding-strip {padding-inline:8px}
+  .binding-summary {gap:4px}
+  .binding-summary svg:first-child,.connect-book svg {display:none}
+  .book-actions button {padding-inline:6px}
+}
+@media(max-height:520px){
+  .binding-strip {padding-block:0}
+  .selection .preview,.selection .object-preview {max-height:48px;overflow:auto}
+}
