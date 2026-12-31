@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PowerPoint Live</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css">
+<script defer src="lib.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<header>
+ <button id="file" data-do="files" title="工作副本与导出"><span class="brand"><i></i></span><span class="titleStack"><span>PowerPoint Live</span><span id="filename" hidden></span></span><span data-i="chevron-down"></span></button>
+ <button data-do="split" id="dock" data-i="columns-2" title="窗口贴合"><span id="dockText">贴合</span></button>
+ <button data-do="follow" id="follow" data-i="pause" title="暂停贴合"></button>
+ <button data-do="settings" title="PPT 操作偏好" data-i="settings"></button>
+</header>
+<aside id="files" hidden>
+ <button data-do="attach" data-i="presentation">复制当前 PowerPoint 文稿</button>
+ <button data-do="open" data-i="folder-open">打开 .pptx 副本</button>
+ <button data-do="connect" data-i="presentation">连接已打开的原件（只读）</button>
+ <button data-do="new" data-i="file-plus-2">新建空白文稿</button>
+ <hr><button data-do="save" data-i="save">保存工作副本</button>
+ <button data-do="save_pptx" data-i="download">另存为 PPTX</button>
+ <button data-do="save_pdf" data-i="file-text">导出 PDF</button>
+ <button data-do="reconnect" data-i="refresh-cw">重新连接工作副本</button>
+ <button data-do="logs" data-i="download">导出诊断日志</button>
+ <small id="path"></small>
+</aside>
+<div id="recover" hidden><span id="pending"></span><button data-do="reconnect">重新连接</button></div>
+<main id="timeline">
+ <section id="empty">
+  <div id="welcome">
+   <div class="art"><i></i><b></b><span></span></div>
+   <h1>和 Claude 一起改幻灯片</h1>
+   <p>拖入 .pptx，或从已打开的文稿开始。<br>所有改动都会留在工作副本中。</p>
+   <button data-do="attach" class="primary" data-i="presentation">复制当前 PowerPoint 文稿</button>
+   <div class="links"><button data-do="open" data-i="folder-open">打开文件</button><button data-do="new" data-i="file-plus-2">新建空白文稿</button></div>
+  </div>
+  <div id="ready" hidden>
+   <span class="overline" id="summary"></span>
+   <h1 id="greeting">想怎么改这一页？</h1>
+   <p id="lead"></p>
+   <blockquote id="idea"></blockquote>
+   <small>在 PowerPoint 里选中对象后直接描述。<br>按 Alt + L 跨页添加引用，点标签插入 @编号。</small>
+  </div>
+ </section>
+ <section id="conversation" aria-live="polite"></section>
+</main>
+<footer>
+ <div class="row meta"><span id="cli"></span><button data-do="rewind" id="undo" data-i="undo-2" disabled>回退上轮</button></div>
+ <div class="compose">
+  <div class="row" id="target" hidden><button data-do="pin" id="selection" title="引用当前选区 · Alt + L"><span data-i="crosshair"></span><span id="selected"></span></button><kbd>Alt L</kbd></div>
+  <div id="sourceState" class="row" hidden><span id="sourceStateLabel" role="status"></span>
+   <button data-do="finishExcel" id="finishExcel" hidden>完成 Excel 编辑</button>
+   <button data-do="syncExcel" id="syncExcel" hidden>刷新图表</button></div>
+  <div id="refs"></div>
+  <textarea id="ask" rows="3" maxlength="50000" spellcheck="false" placeholder="输入要求，或直接粘贴 Excel 数据…" aria-label="向 Claude Code 发送指令"></textarea>
+  <div class="row" id="actions">
+   <button data-do="attachMenu" data-i="plus" title="添加引用、数据、图片或模板"></button>
+   <label id="dataChoice" title="本轮制图的数据源"><span data-i="file-spreadsheet"></span><select id="source" aria-label="制图数据源"><option value="">Excel 数据源</option><option value="excel_pair">嵌入 Excel 表对象 + 图表</option><option value="chart_create">图表内嵌 Excel 工作簿</option><option value="excel_chart">用选中的 Excel 表制图</option></select><span data-i="chevron-down"></span></label>
+   <label id="permission" title="勾选后 Claude 可使用所有工具和本机命令。取消勾选切换为 PPT 只读。"><input type="checkbox" id="allow" checked><span id="modeLabel">全工具</span></label>
+   <button id="send" data-do="send" class="primary" title="发送 · Enter" data-i="arrow-up"></button>
+  </div>
+  <aside id="attachMenu" hidden>
+   <button data-do="pin" data-i="pin">引用选区或多页 <kbd>Alt L</kbd></button>
+   <button data-do="splitRefs" data-i="crosshair">将多选对象分别引用</button>
+   <button data-do="clearRefs" data-i="x" id="clearRefs" hidden>清空所有引用</button>
+   <button data-do="localExcel" data-i="file-spreadsheet">选取本地 Excel 区域</button>
+   <button data-do="editSource" data-i="file-spreadsheet">编辑选中的嵌入式源表</button>
+   <button data-do="sheet" data-i="clipboard-paste">粘贴或检查 Excel 数据</button>
+   <button data-do="image" data-i="image">附加待插入图片</button>
+   <button data-do="template" data-i="palette">选用参考模板或文稿</button>
+  </aside>
+ </div>
+ <div class="footer-note">
+  <small id="hint">Enter 发送　Shift + Enter 换行</small>
+  <small id="contact">Contact：Milo Zhuang</small>
+ </div>
+</footer>
+<dialog id="settings">
+ <div class="row"><h2>PPT 操作偏好</h2><button data-do="close" data-i="x" title="关闭"></button></div>
+ <div class="scroll">
+ <h3>对话与选区</h3>
+ <label><input type="checkbox" id="auto"> 自动跟随 PowerPoint 选区</label>
+ <label><input type="checkbox" id="split"> 打开副本后自动贴合</label>
+ <label><input type="checkbox" id="edit"> 默认放行 Claude Code 全部工具</label>
+ <small>包括 PowerShell、文件操作和已配置的 MCP。仅在可信环境使用。回退只恢复 PPT 副本。取消勾选后默认只读。</small>
+ <label>告诉 Claude 你的工作习惯<textarea id="prefs" rows="4" placeholder="例如，沿用本页标题字体，图表保留可编辑数据。"></textarea></label>
+ <h3>参考模板与样式</h3>
+ <p id="templateName"></p>
+ <div class="row"><button data-do="template" data-i="folder-open">选择参考文件</button><button data-do="current">改用当前文稿</button></div>
+ <label><input type="checkbox" id="useLayout"> 新增页沿用记住的版式</label>
+ <small id="storedStyle"></small>
+ <div class="cols"><label>默认字体<input id="font" placeholder="跟随主题"></label><label>字号 · pt<input id="size" type="number" min="1" max="400"></label></div>
+ <h3>图表</h3>
+ <label>默认数据源<select id="defaultSource"><option value="">按对话要求</option><option value="chart_create">图内工作簿</option><option value="excel_pair">可见 Excel 表对象 + 图表</option></select></label>
+ <label>默认图表类型<select id="kind"></select></label>
+ <div class="cols"><label><input type="checkbox" id="legend"> 图例</label><label><input type="checkbox" id="labels"> 数据标签</label></div>
+ <h3>对齐与移动</h3>
+ <div class="cols">
+ <label>对齐依据<select id="optical"><option value="true">光学</option><option value="false">几何</option></select></label>
+ <label>参考范围<select id="reference"><option value="selection">整体选区</option><option value="first">第一个对象</option><option value="slide">幻灯片</option></select></label>
+ <label>透明阈值<input id="threshold" type="number" min="0" max="1" step=".01" required></label>
+ <label>微调步长 · pt<input id="step" type="number" min=".1" step=".1" required></label></div>
+ <h3>连接与诊断</h3><small id="info"></small>
+ <button data-do="logs" data-i="download">导出日志</button>
+ <details><summary id="count">MCP 工具</summary><small id="tools"></small></details>
+ </div>
+ <button data-do="store" class="primary">保存偏好</button>
+</dialog>
+<dialog id="localSheet">
+ <div class="row"><h2>引用本地 Excel</h2><button data-do="close" data-i="x" title="关闭"></button></div>
+ <p id="inputWorkbook"></p>
+ <div class="scroll">
+ <label>工作表<select id="localTab"></select></label>
+ <label>表或命名区域<select id="localNamed"></select></label>
+ <label>矩形范围<input id="localRange" placeholder="A1:C6"></label>
+ <label>列顺序（可选，从 1 开始）<input id="localCols" placeholder="1,2,3"></label>
+ <p id="localMeta" role="status"></p><div id="localPreview"></div>
+ </div>
+ <div class="row"><button data-do="previewExcel">预览取值</button><button data-do="keepExcel" class="primary">加入引用</button></div>
+</dialog>
+<dialog id="sheet">
+ <h2>本轮 Excel 数据</h2>
+ <p>粘贴含表头的单元格区域或 CSV，再告诉 Claude 怎么用。数据按值处理。</p>
+ <textarea id="grid" rows="9" spellcheck="false"></textarea>
+ <small id="range"></small>
+ <div class="row"><button data-do="close">取消</button><button data-do="keepSheet" class="primary">附到对话</button></div>
+</dialog>
+<dialog id="openDocuments">
+ <h2>连接已打开的 PowerPoint 窗口</h2>
+ <p>连接原件后可对话检查。编辑时请创建工作副本。</p>
+ <form method="dialog"><div id="documentList"></div><button value="cancel">取消</button></form>
+</dialog>
+<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="question"></p><form method="dialog" class="row"><button value="cancel" autofocus>取消</button><button class="primary" value="yes">继续</button></form></dialog>
+<div id="notice" hidden role="status"></div>
+</body></html>

@@ -1,6 +1,6 @@
 # PowerPoint Sidecar 开发说明
 
-[返回入口](../README.md) · [通用要求](office-sidecar.md) · [执行协议](protocol.md) · [验收用例](acceptance.md)
+[返回入口](../README.md) · [通用要求](office-sidecar.md) · [执行协议](protocol.md) · [验收用例](acceptance.md) · [v1.4.4 复测包](../releases/powerpoint/v1.4.4/) · [当前实现](../powerpoint/README.md)
 
 **目标环境**　Windows x64、桌面 PowerPoint、本地桥接进程。以下是开发要求，尚未代表任何版本通过实机验收。优先复用现有桌面壳、会话、审批、日志和恢复机制，PowerPoint 适配器负责对象解析、原生编辑与核验。
 

@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup>
+    <None Include="../AGENT_WORKFLOW_SPEC.md" Link="AGENT_WORKFLOW_SPEC.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+</Project>

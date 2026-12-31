@@ -108,6 +108,37 @@ class SpecTests(unittest.TestCase):
             self.assertNotRegex(note.decode("utf-8-sig"), r"(?i)Milo Zhuang|milzhuang|作者")
             self.assertIn(base + ".exe", note.decode("utf-8-sig"))
 
+    def test_archived_powerpoint_144(self):
+        folder = ROOT / "releases/powerpoint/v1.4.4"
+        base = "PowerPoint-Live-v1.4.4"
+        runtime = ["PowerPointLive.exe", "PowerPointComBridge.exe", "WebView2Loader.dll"]
+        qa = ["QA-v1.4.4.md", "AGENT_WORKFLOW_SPEC.md", "tests/windows-smoke.ps1",
+              "examples/Practice.pptx", "examples/W27.xlsx", "examples/W28.xlsx"]
+        archives = {
+            base + "-Windows-x64.zip": runtime + qa,
+            base + "-source.zip": ["build.ps1", "bridge-win/Program.cs", "src-tauri/Cargo.lock",
+                                   "src-tauri/tauri.conf.json", "src/index.html", *qa],
+        }
+        self.assertCountEqual(
+            (folder / "SHA256SUMS").read_text(encoding="ascii").splitlines(),
+            [f"{sha256((folder / name).read_bytes()).hexdigest()}  {name}" for name in archives],
+        )
+        for name, files in archives.items():
+            with self.subTest(archive=name), ZipFile(folder / name) as archive:
+                self.assertIsNone(archive.testzip())
+                for file in files:
+                    self.assertGreater(archive.getinfo(file).file_size, 0)
+                if name.endswith("-source.zip"):
+                    config = json.loads(archive.read("src-tauri/tauri.conf.json"))
+                    self.assertEqual(config["version"], "1.4.4")
+                    self.assertTrue(set(runtime).isdisjoint(archive.namelist()))
+                else:
+                    for file in runtime:
+                        binary = archive.read(file)
+                        offset = int.from_bytes(binary[60:64], "little")
+                        self.assertEqual(binary[:2], b"MZ")
+                        self.assertEqual(binary[offset:offset + 6], b"PE\0\0\x64\x86")
+
     def check_archives(self, version, extra_runtime=(), product="Excel Live Sidecar"):
         # The extracted excel/ working tree may evolve independently of this release.
         folder = ROOT / f"releases/excel/v{version}"

@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Local UI may listen for selection, global references and file drops.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

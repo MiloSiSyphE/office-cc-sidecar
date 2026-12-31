@@ -1,5 +1,12 @@
 # 更新日志
 
+## [PowerPoint Live v1.4.4](releases/powerpoint/v1.4.4/) · 2026-12-31
+
+- 集成 PowerPoint Live 源码、构建脚本、合成练习文稿和 Windows x64 复测包。
+- 细化 Excel 原位编辑收尾和图表刷新时的对象级核验，为失败收尾提供有界重试，并使 SVG 与 EMF 表格预览采用相同布局。
+
+[使用与构建](powerpoint/README.md) · [验证记录](releases/powerpoint/v1.4.4/VALIDATION.md) · [Windows 真机步骤](powerpoint/QA-v1.4.4.md)
+
 ## [Excel CC Sidecar v0.7.4](https://github.com/MiloSiSyphE/office-live-sidecar/releases/tag/excel-v0.7.4) · 2026-12-31
 
 - 中英文界面改用相同的联系信息，位置保持在侧栏和设置页的右下角。[查看模拟工作簿界面](docs/images/excel-cc-sidecar-v074.png)。

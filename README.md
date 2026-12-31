@@ -1,8 +1,8 @@
 # Office Live Sidecar
 
-Excel CC Sidecar v0.7.4 · Office 开发规范 1.0.0
+Excel CC Sidecar v0.7.4 · PowerPoint Live v1.4.4 · Office 开发规范 1.0.0
 
-在桌面 Office 里选中对象，在右侧 Chat 里告诉 Agent 要改什么。Excel 版提供 Windows 便携程序、完整源码和练习数据。PowerPoint 版提供开发任务、五页测试文稿生成器和验收用例，目前没有可执行程序。
+在桌面 Office 里选中对象，在右侧 Chat 里告诉 Agent 要改什么。Excel 和 PowerPoint 均提供 Windows 便携测试包、源码与合成练习数据。
 
 ## 下载 Excel CC Sidecar
 
@@ -28,18 +28,28 @@ Excel Live Sidecar 自 v0.7.3 起更名为 Excel CC Sidecar。详见[更新日�
 
 等应用提示可以筛选，再切换主指标。全站、全部品类的 W09 净成交额应为 **22,748.31 美元**。若固定失败，先退出单元格编辑并关闭模态对话框，点「重试固定已有副本」。保留失败阶段与日志，不要重复导入。
 
+## 下载 PowerPoint Live
+
+PowerPoint Live v1.4.4 支持固定工作副本、跨页引用、光学对齐，以及可双击的嵌入 Excel 源表和原生图表配对。此版是 Windows x64 复测候选，真实侧栏验收待执行。
+
+| 需要什么 | 从这里开始 |
+| --- | --- |
+| Windows x64 免安装复测版 | [下载 Windows ZIP](https://github.com/MiloSiSyphE/office-live-sidecar/raw/refs/heads/main/releases/powerpoint/v1.4.4/PowerPoint-Live-v1.4.4-Windows-x64.zip) · 解压后运行 PowerPointLive.exe |
+| 阅读、修改与构建 | [源码 ZIP](https://github.com/MiloSiSyphE/office-live-sidecar/raw/refs/heads/main/releases/powerpoint/v1.4.4/PowerPoint-Live-v1.4.4-source.zip) · [浏览源码与使用说明](powerpoint/) |
+| 核验与复测 | [SHA-256](releases/powerpoint/v1.4.4/SHA256SUMS) · [当前验证记录](releases/powerpoint/v1.4.4/VALIDATION.md) · [Windows 真机步骤](powerpoint/QA-v1.4.4.md) |
+
 ## 给下一位开发者
 
 | 要做的事 | 对应资料 |
 | --- | --- |
 | 看 Excel 的授权、卡顿、固定失败与高级模式实测 | [开发复盘](docs/excel-retrospective.md) · [原应用工作流](excel/AGENT_WORKFLOW_SPEC.md) |
 | 实现任一 Office 宿主 | [通用规范](docs/office-sidecar.md) · [执行协议](docs/protocol.md) · [示例计划](examples/plan.json) |
-| 启动 PowerPoint 项目 | [Agent 入口](AGENTS.md) · [PowerPoint 开发说明](docs/powerpoint.md) · [样例数据](examples/weekly.csv) |
+| 开发或复测 PowerPoint | [PowerPoint 源码](powerpoint/) · [Agent 入口](AGENTS.md) · [宿主适配要求](docs/powerpoint.md) · [样例数据](examples/weekly.csv) |
 | 做发布判断 | [15 项验收用例](docs/acceptance.md) · [可复制的验证记录](templates/validation.md) |
 
 **可以直接发给开发 Agent**
 
-> 先同步 main 并阅读 AGENTS.md。在 powerpoint/ 实现首个 P0 闭环。固定文稿 A 后切到 B，仍只改 A 的目标系列线宽，支持回读和恢复。先跑 CORE-01、CORE-02，再做 PPT-01、PPT-02。复用已有能力，保护 Excel 版。按模板列出证据与未验证项。
+> 先同步 main 并阅读 AGENTS.md。从 powerpoint/ 构建测试版并核对 P0 闭环。固定文稿 A 后切到 B，验证只改 A 的目标系列线宽，并完成回读和恢复。先跑 CORE-01、CORE-02，再做 PPT-01、PPT-02。复用已有能力，保护 Excel 版。按模板列出证据与未验证项。
 
 ### 在本地验证
 
@@ -52,3 +62,5 @@ python tools/make_fixture.py A.pptx
 ```
 
 本地测试核对归档、文档、计划、数据和生成文件的结构。Windows 桌面 COM、真实模型会话与放映效果需要按验收表单独验证。Excel 版构建请在 `excel/` 下按[原工程说明](excel/README.md)运行 `./build.ps1 -PortableOnly`。原工程的 Windows 工作流保留在子目录，当前仓库根目录未启用该工作流。
+
+PowerPoint 版在 Windows x64 开发者 PowerShell 中进入 `powerpoint/` 运行 `.\build.ps1`。Linux 下可按[PowerPoint 构建说明](powerpoint/SPEC.md#构建)交叉编译 Windows x64 便携程序。

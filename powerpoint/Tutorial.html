@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>PowerPoint Live 1.4.4 · 练习手册</title>
+<style>
+:root{color-scheme:light;--blue:#2156c8;--ink:#17243b;--muted:#51627b;--border:#dbe2ec;--paper:#f5f8fc;--soft:#e7efff;--warm:#9c460f}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.75 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;color:var(--ink);background:#fff}
+button,a,input{font:inherit;color:inherit}
+a{color:var(--blue);text-underline-offset:3px}
+button{border:1px solid var(--border);background:#fff;cursor:pointer;border-radius:7px;font-weight:550;font-size:14px;padding:7px 13px;line-height:1.6}
+button:hover{background:var(--soft);border-color:#b5c9ee}
+button:disabled{opacity:.53;cursor:default}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #6393f7;outline-offset:3px}
+button.primary,button.active{color:white;background:var(--blue);border-color:var(--blue)}
+button.primary:hover{background:#1a459e}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(26px,3.1vw,37px);letter-spacing:-.045em;line-height:1.4;font-weight:700;margin:9px 0}
+h2{font-size:18px;margin:29px 0 14px}
+h3{font-size:15px}
+small,.muted{color:var(--muted);font-size:13px}
+.shell{display:grid;grid-template-columns:282px minmax(0,1fr);max-width:1420px;margin:auto}
+aside{background:var(--paper);border-right:1px solid var(--border);height:100vh;position:sticky;top:0;display:flex;flex-direction:column;min-width:0}
+.brand{font:650 21px/1.4 "Segoe UI",sans-serif;letter-spacing:-.7px;display:flex;align-items:center;padding:27px 22px 0}
+.brand b{color:var(--blue);padding-left:5px}
+.mark{width:27px;height:22px;border:2px solid var(--blue);border-radius:4px;margin-right:11px;position:relative}
+.mark:before,.mark:after{content:"";position:absolute;display:block;background:var(--blue)}
+.mark:before{left:4px;bottom:4px;height:6px;width:3px;box-shadow:6px -4px 0 var(--blue),12px -1px 0 var(--blue)}
+.mark:after{left:10px;bottom:4px;height:8px;width:3px;box-shadow:6px 0 0 var(--blue)}
+.meta{padding:18px 22px 14px;border-bottom:1px solid var(--border)}
+.progress{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:13px}
+progress{display:block;width:100%;height:5px;accent-color:var(--blue);appearance:none;border:none;margin:8px 0 14px}
+progress::-webkit-progress-bar{background:#dde5f2;border-radius:10px}
+progress::-webkit-progress-value{background:var(--blue);border-radius:10px}
+input[type=search]{border:1px solid var(--border);background:#fff;padding:8px 11px;line-height:1.5;border-radius:7px;font-size:14px;width:100%}
+nav{overflow-y:auto;padding:0 12px 22px;scrollbar-width:thin;scrollbar-color:#c8d2e2 transparent;overscroll-behavior:contain}
+nav h3{margin:21px 10px 5px;color:var(--muted);font-size:12px;letter-spacing:.07em}
+nav a{display:flex;align-items:center;padding:8px 9px;text-decoration:none;border-radius:6px;font-size:14px;line-height:1.45;color:var(--ink)}
+nav a:hover{background:#edf1f8}
+nav a[aria-current]{font-weight:600;background:#dde9ff;color:#164cba}
+nav span{font-size:12px;color:var(--muted);min-width:27px;font-variant-numeric:tabular-nums}
+nav a.done span{font-weight:bold;color:var(--blue)}
+.foot{display:flex;justify-content:space-between;border-top:1px solid var(--border);margin-top:auto;padding:12px 20px}
+.foot button{font-size:13px;background:transparent;color:var(--muted);padding:2px 0;border:none}
+.foot button:hover{color:var(--blue)}
+main{max-width:880px;width:100%;padding:34px clamp(26px,5.2vw,76px) 70px;margin:0 auto;min-width:0;overflow-wrap:anywhere}
+header,.row,.heading,.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding-bottom:15px;border-bottom:1px solid var(--border);font-size:13px;color:var(--muted)}
+header a{font-weight:550;text-decoration:none}
+header a:hover{text-decoration:underline}
+header .row{gap:19px}
+.tag{color:var(--blue);font-weight:650;font-size:13px;margin-top:31px;letter-spacing:.035em}
+.lead{color:var(--muted);font-size:16px;margin:5px 0 25px}
+code,kbd{font-family:Consolas,"Microsoft YaHei UI",monospace;color:#163f85;font-size:.94em;line-height:1.6;background:#f0f4fa;padding:1px 5px;border-radius:4px}
+kbd{border:1px solid #ccd8e8;border-bottom-width:2px;background:#fff}
+ol{list-style:none;padding:0;counter-reset:task;margin:0}
+li{margin:15px 0;counter-increment:task;position:relative;padding-left:41px}
+li::before{content:counter(task);position:absolute;top:0;left:0;display:grid;place-items:center;color:var(--blue);background:var(--soft);font-size:14px;font-weight:600;width:26px;height:26px;border-radius:50%;font-variant-numeric:tabular-nums}
+.note,.check{border-left:3px solid #d47a29;background:#fff8ec;margin:23px 0;padding:14px 17px}
+.note b,.check b{display:block;color:var(--warm);font-size:13px;letter-spacing:.05em;margin-bottom:3px}
+.check{border-color:var(--blue);background:#f0f5ff}
+.check b{color:var(--blue)}
+.prompt,.data,.demo{padding:17px 19px;border:1px solid var(--border);border-radius:10px;margin:22px 0}
+.prompt p{margin-top:11px;color:#2f4059}
+.prompt button,.data button,.demo button{font-size:13px;padding:5px 10px}
+.data .heading,.demo .heading{margin-bottom:12px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--border);padding:7px 10px;text-align:right}
+th{background:var(--paper);color:var(--muted);font-size:13px}
+tr:last-child td{border-bottom:0}
+td:first-child,th:first-child{text-align:left}
+.compare td,.compare th{text-align:left;vertical-align:top}
+.compare td:first-child{font-weight:600;min-width:8em;width:31%}
+.links{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:22px 0}
+.links a{display:block;background:var(--paper);border:1px solid var(--border);padding:14px 17px;border-radius:8px;text-decoration:none}
+.links strong{display:block;margin-bottom:3px}
+.links a:hover{background:#eaf2ff;border-color:#bfd2f3}
+.pager{margin-top:32px;padding-top:20px;border-top:1px solid var(--border)}
+.pager a{text-decoration:none}
+.pager .row{gap:16px}
+.barArea{display:grid;grid-template-columns:repeat(4,1fr);height:163px;border-bottom:1px solid #91a3c1;margin:12px 0 0;padding:0 7px;gap:8px}
+.bars{display:flex;justify-content:center;gap:4px;align-items:end}
+.bars i{display:block;position:relative;width:31%;max-width:34px;background:var(--blue);border-radius:3px 3px 0 0}
+.bars i+i{background:#b1c2de}
+.bars span{white-space:nowrap;position:absolute;font:600 12px "Segoe UI",sans-serif;left:50%;transform:translateX(-50%);top:-18px}
+.legend{text-align:center;letter-spacing:.03em;font-size:12px;margin-top:13px}
+.legend b,.legend i{display:inline-block;height:9px;width:9px;border-radius:2px;background:var(--blue);margin:0 5px 0 10px}
+.legend i{background:#b1c2de}
+.labels,.figures{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;gap:8px;padding:0 7px}
+.labels{margin:7px 0 17px;color:var(--muted);font-size:13px}
+.demo .row{justify-content:flex-start}
+.demo input{width:78px;border-radius:5px;border:1px solid #ccd5e5;padding:4px 8px;font-size:14px;color:var(--blue)}
+.demo small{display:block;line-height:1.6;margin-top:10px}
+.figures{position:relative;margin:23px 0 0;height:104px;align-items:start}
+.figures:after{position:absolute;left:0;right:0;top:68px;content:"";border-top:1px dashed #d98848}
+.figures b{font:650 clamp(20px,3.1vw,32px)/1.2 "Segoe UI",sans-serif;color:var(--blue);border:1px dashed #97abcd;display:flex;justify-content:center;align-items:end;height:68px;padding-bottom:var(--pad);transform:translateY(var(--offset))}
+.figures[data-state="box"] b{transform:translateY(0)}
+.figures[data-state="ink"] b{transform:translateY(calc(var(--pad) + 5px))}
+@media (prefers-reduced-motion:no-preference){.figures b{transition:transform .25s ease}.bars i{transition:height .2s ease}}
+#menu,#closeMenu{display:none}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:8px;box-shadow:0 10px 30px #16294c25;z-index:4}
+@media(max-width:940px){.shell{grid-template-columns:239px minmax(0,1fr)}.brand{font-size:19px}.links{grid-template-columns:1fr}nav a{font-size:13px}}
+@media(max-width:720px){.shell{display:block}aside{display:none;position:fixed;top:0;left:0;right:0;z-index:3;height:100dvh}aside.open{display:flex}.brand{padding-top:16px}#menu,#closeMenu{display:inline-block}.meta{padding-top:12px}main{padding:16px 18px 45px}header .row{gap:12px}.tag{margin-top:22px}.lead{font-size:15px}.pager{justify-content:flex-start}.prompt,.data,.demo{padding:15px}li{padding-left:35px}.compare td:first-child{min-width:6em}th,td{padding:7px}.figures{gap:3px}.bars i{width:41%}.bars span{font-size:10px}}
+@media print{@page{margin:17mm}aside,header,.pager,button,#toast,.links,.demo{display:none!important}.shell{display:block}body{font-size:11pt;color:#000}main{max-width:none;margin:0;padding:0}.lesson+.lesson{break-before:page}.prompt,.data,.note,.check,li{break-inside:avoid}h1{font-size:19pt}.tag,.lead,.prompt,.data,.note,.check{margin:10pt 0}li{margin:7pt 0}}
+</style></head>
+<body>
+<div class="shell">
+<aside id="sidebar">
+ <div class="brand"><i class="mark"></i>PowerPoint <b>Live</b></div>
+ <div class="meta">
+ <div class="progress"><span>练习手册</span><span id="count"></span></div>
+ <progress id="progress" value="0" max="20" aria-label="完成进度"></progress>
+ <input type="search" placeholder="搜索练习、功能或关键词" aria-label="搜索练习" id="query">
+ </div>
+ <nav id="nav" aria-label="教程目录"></nav>
+ <div class="foot"><button id="reset">重置进度</button><button id="print">打印全部</button><button id="closeMenu">收起目录</button></div>
+</aside>
+<main>
+<header><button id="menu">目录</button><span id="route"></span><div class="row"><a href="examples/Practice.pptx" download>练习文稿</a><a href="examples/Orders.tsv" download>订单数据</a></div></header>
+<div id="content"></div>
+</main>
+</div>
+<div id="toast" role="status" hidden></div>
+<noscript>请允许本地脚本显示练习。启动侧栏，拖入练习文稿，选中对象后用自然语言说明希望怎样修改。</noscript>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const orders='月份\t实际\t目标\n1月\t86\t100\n2月\t103\t105\n3月\t128\t115\n4月\t142\t130';
+const combo='月份\t订单量\t转化率\n1月\t86\t3.1%\n2月\t103\t3.6%\n3月\t128\t4.2%\n4月\t142\t4.8%';
+const sets={orders,combo,share:'渠道\t订单量\n自然搜索\t78\n站内推荐\t43\n其他\t21',scatter:'停留时长（秒）\t访问页数\n15\t2\n30\t4\n45\t5\n60\t9'};
+const escapeHtml=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+function table(rows,style=''){return '<table class="'+style+'">'+rows.map((row,i)=>'<tr>'+row.map(c=>i?'<td>'+c+'</td>':'<th scope="col">'+c+'</th>').join('')+'</tr>').join('')+'</table>'}
+function data(name,label){return '<div class="data"><div class="heading"><h3>'+label+'</h3><button data-copy="'+name+'">复制 Excel 数据</button></div>'+table(sets[name].split('\n').map(r=>r.split('\t').map(escapeHtml)))+'</div>'}
+const hub='<div class="links"><a href="#selection"><strong>选区与贴合 ↗</strong><small>让侧栏跟随当前文稿</small></a><a href="#templates"><strong>模板与样式 ↗</strong><small>复用现有文稿的设计</small></a><a href="#prefs"><strong>操作偏好与 MCP ↗</strong><small>设置默认值，查看对话调用</small></a></div>';
+const preview='<div class="demo"><div class="heading"><h3>练一练 · 改源表后刷新</h3><small>网页模拟，不改文稿</small></div><div class="row"><label>源表 B5 <input id="b5" type="number" min="1" max="999" value="142"></label><button id="simulate">从源表刷新</button><button id="recover">还原</button></div><div id="bars" class="barArea"></div><div class="labels"><span>1月</span><span>2月</span><span>3月</span><span>4月</span></div><div class="legend"><b></b>实际 <i></i>目标</div><small id="simStatus" aria-live="polite"></small></div>';
+const optics='<div class="demo"><div class="heading"><h3>练一练 · 数字的下边缘</h3><small>示意图，虚线框表示文本框</small></div><div class="row"><button data-stage="raw" class="active">原始位置</button><button data-stage="box">几何对齐</button><button data-stage="ink">光学对齐</button></div><div class="figures" data-state="raw">'+[86,103,128,142].map((n,i)=>'<b style="--pad:'+([4,17,1,11][i])+'px;--offset:'+([0,8,-10,13][i])+'px">'+n+'</b>').join('')+'</div><div class="labels"><span>1月</span><span>2月</span><span>3月</span><span>4月</span></div><small id="edgeStatus" aria-live="polite">四个数字的内边距和起始位置不同。切换两种对齐方式，留意橙色参考线。</small></div>';
+const groups=['开始对话','选区、对象与排版','Excel 数据源与图表','模板与样式','偏好、回退和交付'];
+const lessons=[];
+function lesson(group,id,label,title,lead,steps,prompt,check,before='',note=''){lessons.push({group,id,label,title,lead,steps,prompt,check,before,note})}
+lesson(0,'start','安装和启动','先在 PowerPoint 里选，再用一句话改','本手册配合 Windows x64 测试版 1.4.4。请先保存并关闭其他文稿，阅读包里的 QA-v1.4.4.md。',[
+'准备桌面 PowerPoint、Excel、WebView2 和已登录的 Claude Code。在终端执行 claude --version 检查能否找到程序。',
+'核对下载来源与校验值。若 ZIP 在 Windows 上被锁定，确认文件可信且组织允许时，解压前右键 ZIP → 属性 → 常规 → 解除锁定（Unblock）。请勿绕过组织安全策略。',
+'完整解压到新目录，双击 PowerPointLive.exe。拖入 examples/Practice.pptx，或选择复制当前 PowerPoint 文稿。可以从文件菜单只读连接已打开的原件。',
+'将输入框右下角“全工具”取消勾选，复制下面的问题后按 Enter。首次发送前检查允许共享的数据范围。'
+],'这份文稿一共有几页？逐页告诉我主要内容，先不要改。','应识别两页。第一页有订单图，第二页有四个数字和相应月份。',hub,'本版未签名，旧版图表操作曾导致 Office 退出。请在独立测试环境中使用模拟数据。');
+lesson(0,'selection','实时选区','让“这个”指向刚选的对象','无需输入对象编号。侧栏随 PowerPoint 的普通编辑视图更新。',[
+'选第 1 页图表的外框，检查输入框上方的页码和名称。若正在编辑文字或单元格，先按 Esc 或点回幻灯片。',
+'直接发送下列问题。展开回答旁的工具调用记录，查看实际调用。'
+],'这个图里四月实际和目标各是多少？差了多少？','应读出 142 和 130，差 12。应当保留原图表。');
+lesson(0,'reference','跨页引用','把两个对象放进一句话','Alt + L 记录一处引用。引用绑定到当时的页和对象，可以继续切换选区。',[
+'在第 1 页选中一个文本框，按 Alt + L。回到 PowerPoint，在第 2 页选中数字 86，再按一次。',
+'确认输入框里出现 @1 和 @2，点标签可插入编号。移除误选引用可点其右侧的 ×。先只读比较，再按需要求迁移。'
+],'比较 @1 和 @2 的字体、字号和颜色。先不要改。','两个引用各自指向原页。发送后引用保留，移除一项不会改变其他编号。用加号菜单清空后再练习即时选区。');
+lesson(0,'many','多处引用','在多页间保留一组对象','多处引用支持整页、单个对象和同页多选。最多同时保留 40 处。',[
+'重新打开练习文稿。第 2 页多选四个数字，点加号 → 将多选对象分别引用。输入框里应出现四个标签。',
+'移除 @2，检查 @3 和 @4 保持原编号。点击标签即可把编号插入输入框，发送下方问题。',
+'在缩略图中按 Ctrl 选两页后按 Alt + L，检查每页各有新的引用。连续追问后通过加号菜单清空。'
+],'对比 @1、@3、@4 的文字和样式，逐项报告位置。先不要修改。','没有误读已移除的数字。切换选区或发送后，现有标签仍留在输入框上方。');
+lesson(0,'automation','批量操作','让 Claude 自行编写对象处理逻辑','简单任务优先调用常规工具。复杂的条件、循环或特殊属性可以交给 PowerShell 操作 COM。',[
+'重新打开练习文稿。选第 1 页文本框，按 Alt + L，然后选第 2 页一个数字，再按 Alt + L。',
+'在可信测试环境勾选“全工具”。此模式可执行本机命令，无需逐个确认。发送下方要求，展开工具记录。',
+'在 PowerPoint 查看第二个对象的替代文字，核对可见文字是否保留。点击回退，检查恢复的副本。'
+],'用 PowerShell 将 @2 的替代文字设为 @1 的文本，保留两个对象的可见文字和位置，报告改前改后的值。','记录中应出现 powershell_com。回退后替代文字恢复。全工具模式的外部操作不随 PPT 一同回退。');
+lesson(1,'optical','光学与几何','让数字的字形底边对齐','几何对齐使用文本框。光学对齐估算可见内容的边缘和重心。图表优先使用绘图区。',[
+'第 2 页按住 Shift 多选四个蓝色数字的外框，避开月份标签。确认显示 4 个对象。',
+'先发下面的要求，记录两组位移。检查结果里是否有测量回退。'
+],'以第一个数字为准，分别预览几何底对齐和光学底对齐。列出每个数字的垂直位移，先别改。','数字保持原位。两种预览的位移可能不同。',optics);
+lesson(1,'apply','追问与应用','接着上一轮说“就这样改”','对话可沿用之前的目标和排版参数。',[
+'完成上节，确认没有移动对象。勾选“全工具”。发送下方指令。',
+'在 PowerPoint 放大到 150% 对照实际字形底边。若有必要再说“只把 142 向上移 0.5 pt”。'
+],'按刚才的光学方案应用。保持月份的位置，改完读回位置。','数字底边更接近，月份不动。展开记录可见实际执行情况。');
+lesson(1,'spacing','分布与微调','把可见间隔统一成 12 pt','选中同一页三个以上对象，留意画布边界。',[
+'用复制页练习，先选最左侧的对象，再多选其余对象。',
+'发送要求，说明位置、参考对象和间距。需要只看方案时加上“只预览”。'
+],'横向排列，按可见内容等距，间隔 12 pt。先检查是否越界，越界就只报告建议。','确认相邻对象间距和整体占宽合理。');
+lesson(1,'text','文字与图形','直接描述你要的文字或形状','在空白页上练习新增与修改，坐标和字号用 pt。',[
+'先说“在最后插一张空白页并切过去”。再发送下方要求。',
+'选中新增的标题，说“只把标题中的季度改为月度，其他格式不变”。'
+],'在左上角新增标题“季度经营复盘”，左 48 pt、上 32 pt、字号 28 pt。下方加一条蓝色细矩形分隔线。','对象可在 PPT 里单独选中并编辑。');
+lesson(1,'image','插入图片','用一张本机图片排版','点击输入框左下方加号附加 PNG 或 JPG，或把图拖到侧栏。',[
+'在目标幻灯片留出空位。检查输入框中的图片文件名。',
+'发送要求。附件交由本机 COM 插入，模型仅收到文件名，无法凭此判断画面内容。'
+],'把附图等比放到本页右半边，和标题留出 24 pt 空白，保留左侧文字。','图片嵌入本页，比例正常，文字未被遮挡。');
+lesson(1,'audit','页面检查','把排版疑点列出来','检查重叠、越界、文字溢出或近似对齐。',[
+'点幻灯片空白处，确认输入框显示整页。发送下方要求。',
+'检查背景叠字等是否属于有意设计，再告诉 Claude 哪几项需要修复。'
+],'检查本页的文字溢出、越界和可能的遮挡。按影响程度列出具体对象和调整建议，暂不修改。','可以逐项追问，避免误改有意重叠的装饰。');
+lesson(2,'pair','粘贴并制图','把 Excel 表直接贴进对话','同页放置一张可双击的 Excel 表对象和一张可编辑的原生图表。',[
+'先说“在末尾新建一张空白页并切过去”。复制下面的 Excel 数据，在对话输入框按 Ctrl + V。',
+'检查出现“Excel · 5 行 × 3 列”。点该标签可修改。也可以在加号菜单粘贴 CSV。',
+'在输入框下方选择“嵌入 Excel 表对象 + 图表”，或在指令中直接说明。复制下方指令并发送。'
+],'在当前页用所附数据做一张簇状柱形图，比较实际与目标。左边保留能双击的嵌入式 Excel 源表，右边放图，标题是“每月订单量”。','左边可双击编辑，右边可右键编辑数据，4 月实际 142、目标 130。',data('orders','月度订单 · A1:C5'),'制图会打开新的工作副本。请继续操作侧栏当前绑定的窗口，保留旧版本直至确认。');
+lesson(2,'blank','先建空白源表','先在 PPT 里放一个空白 Excel 对象','适合希望亲自在 Excel 单元格中粘贴或整理数据的情况。',[
+'在空白页发送下面的要求。Excel 未自动激活时，双击刚插入的工作表。',
+'复制本页表格，选 A1，按 Ctrl + V。单击幻灯片空白处以退出编辑。再选中这个表的外框。',
+'接着发“用选中表的全部数据在右边画折线图，保留原表供后续刷新”。'
+],'只在本页左边放一个空白的嵌入式 Excel 工作表。等我自己粘贴数据，再做图。','第一轮只创建表。第二轮以同页源表制作原生图表。',data('orders','在 Excel 中粘贴'));
+lesson(2,'sync','源表刷新','改源表后刷新图表','可见源表与图表内部工作簿各有一份数据。刷新方向为源表到图表。',[
+'双击左侧源表，把 B5 从 142 改成 160，按 Enter，再点回幻灯片。',
+'单击右侧图表外框，发送下方指令。有多张图时请逐张核对。'
+],'从同页 Excel 源表刷新这张图。核对内嵌工作簿的 B5 和 C5，告诉我结果。','两份数据的 B5 都应为 160。C5 应保持 130。',preview,'刷新会覆盖图表内部的源数据，图内修改不会反写到左侧表格。');
+lesson(2,'internal','图内工作簿','只显示原生图表','需要把数据随幻灯片发送，同时保持页面简洁时使用。',[
+'新建空白页，粘贴下表，数据源选“图表内嵌 Excel 工作簿”。',
+'发送下方指令。右键图表，选“编辑数据”验证。'
+],'用附件的月份和实际订单两列画折线图，数据存在图表内的 Excel 工作簿，只展示图。','图中只有实际订单一个系列。工作簿可编辑。',data('orders','仅使用前两列'));
+lesson(2,'patch','只改一个值','保持其他单元格不变','在练习文稿第 1 页选中图表。表格范围从 A1 开始，B5 是四月实际。',[
+'先问“这个图的 B5 是多少”。检查读数后再发送下方要求。',
+'切换到新副本并核对历史数据及标题。'
+],'只把这个图的 B5 从 142 改成 160。核对 B4、B5、C5，其他格不要动。','三项值依次为 128、160、130。');
+lesson(2,'combo','双轴组合图','分开显示数量和百分比','将下表粘贴到输入框，附上本节指令。',[
+'在空白页选择合适的数据源。明确说出每个系列使用的坐标轴。',
+'核对折线使用右侧百分比轴。'
+],'用月份作横轴，订单量用主轴蓝色柱形，转化率用次轴橙色折线，右轴显示一位小数的百分比，保留图例。','4 月末列为 4.8%，避免误读成 480%。',data('combo','订单与转化率'));
+lesson(2,'format','修改系列格式','保留数据，只调图表样式','选中一张图表，确认需要修改的系列名称。',[
+'发送下方要求。图表样式编辑仍调用 Office 的图表接口，请使用独立测试环境。',
+'检查图例顺序、标签和实际值。'
+],'把实际系列改为深蓝色，目标系列用浅灰色，图例置底。只改样式，读回确认数据没有变化。','图例和系列颜色匹配。');
+lesson(3,'templates','复用版式','从现有 PPT 吸收版式','通过输入框加号选择可信 .pptx 或 .potx 作为参考。也可直接使用当前文稿。',[
+'先说“列出参考模板的母版和版式，找适合双栏对比的那一个”。',
+'再发下方要求。需要复制整页内容时请明确说明来源页。'
+],'按刚刚推荐的版式新增一页，标题写“渠道对比”。记住这个版式，以后新增页优先用它。','检查版式与占位符。切换项目时可以移除参考模板标签。');
+lesson(3,'reuse','参考页','连版式和内容一起复用','选用外部参考文稿后先确认页码、尺寸与内容。',[
+'在目标副本中进入要插入的位置。发送要求。',
+'检查图片、源数据和备注。使用不同宽高比的模板时，核对变形与遮挡。'
+],'将参考文件第 1 页完整插入当前页之后，保留原页设计和内容。','页数增加 1，原文件保持不变。');
+lesson(3,'style','对象样式','只吸收需要的属性','选中样本文本框后直接说要保留哪些属性。',[
+'发送下方要求。记住的样式只保留一组，新采样会替换现有设置。',
+'选择另一页标题，说“套用刚才记住的样式，不改内容”。'
+],'把这个标题的字体、字号和字色记成我的常用样式。不要保存填充、描边或位置。','目标标题的位置和内容不变。');
+lesson(4,'prefs','PPT 操作偏好','把常用要求一次写好','点右上角齿轮。可设置默认编辑、选区跟随、自动贴合、版式、字体、图表、对齐和移动步长。',[
+'把“默认数据源”设为可见表与图，或保留“按对话要求”。在工作习惯中写下“标题沿用母版，图表优先可编辑”。',
+'保存后重启，打开练习副本再发送下方问题。'
+],'读一下我的图表、文字和对齐偏好，告诉我下次作图时会默认用什么。','重启后仍能读取默认设置。');
+lesson(4,'history','回退和恢复','回到上轮修改之前','首次修改前生成恢复点，覆盖该轮的一组操作。',[
+'选择一个文本框并发送下方要求。确认位置改变后点“回退上轮”。',
+'有修改时侧栏通过 PowerPoint 打开恢复副本。只读轮仅移除该轮对话。手动操作请使用 Office 自身的撤销功能。'
+],'将选中的文本框右移 12 pt，再下移 8 pt。','一次回退恢复两项修改。更改本机偏好、已存样式和默认版式不会随文稿回退。');
+lesson(4,'export','导出和诊断','保存可编辑的交付文件','左上角点击文件名，可以保存副本、另存 PPTX、导出 PDF、重连、导出日志。',[
+'先完成核对，选择“另存为 PPTX”，使用新的文件名。重新打开后检查图表和源表。',
+'遇到异常请停止重复操作。在关闭侧栏前导出日志，记录哪条指令、哪个对象和哪个版本出现问题。尚未连接文稿也能导出诊断。'
+],'只读检查这份文稿。列出越界对象和有嵌入式工作簿的图表，哪些信息在分享前需要人工复核？','检查最终文件，确认不含不应交付的数据。日志分享前请检查敏感信息。');
+const key='pptlive-tutorial-v110';
+let done=new Set(),timer,current=0;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]').filter(i=>lessons.some(l=>l.id===i)))}catch{}
+function save(){try{localStorage.setItem(key,JSON.stringify([...done]))}catch{notify('当前浏览器只能在本次打开期间保留进度。')}}
+function notify(message){const tip=$('#toast');tip.textContent=message;tip.hidden=false;clearTimeout(timer);timer=setTimeout(()=>tip.hidden=true,2300)}
+const num=i=>String(i+1).padStart(2,'0');
+function nav(){
+ const term=$('#query').value.trim().toLowerCase();
+ $('#count').textContent=done.size+' / '+lessons.length+' 已完成';
+ $('#progress').max=lessons.length;$('#progress').value=done.size;
+ let html='';
+ groups.forEach((g,n)=>{
+   let items='';
+   lessons.forEach((l,i)=>{
+     if(l.group!==n||term&&!(g+' '+[l.label,l.title,l.lead,l.steps,l.check,l.note,l.prompt].join(' ')).toLowerCase().includes(term))return;
+     const ok=done.has(l.id);
+     items+='<a href="#'+l.id+'" class="'+(ok?'done':'')+'" '+(current===i?'aria-current="page"':'')+'><span>'+(ok?'✓':num(i))+'</span>'+l.label+'</a>';
+   });
+   if(items)html+='<h3>'+g+'</h3>'+items;
+ });
+ $('#nav').innerHTML=html||'<p style="padding:20px">没有匹配的练习，试试“源表”或“对齐”。</p>';
+}
+function draw(l,i){
+ return '<article class="lesson"><div class="tag">'+groups[l.group]+'　/　'+num(i)+'</div><h1 tabindex="-1">'+l.title+'</h1><p class="lead">'+l.lead+'</p>'+(l.before||'')+
+ '<h2>操作步骤</h2><ol>'+l.steps.map(s=>'<li>'+s+'</li>').join('')+'</ol>'+(l.after||'')+
+ (l.note?'<div class="note"><b>注意事项</b>'+l.note+'</div>':'')+
+ '<div class="check"><b>检查结果</b>'+l.check+'</div>'+
+ (l.prompt?'<div class="prompt"><div class="heading"><h3>发给 Claude Code</h3><button data-copy="prompt">复制指令</button></div><p style="white-space:pre-wrap">'+escapeHtml(l.prompt)+'</p></div>':'')+
+ '</article>';
+}
+function pager(){
+ const l=lessons[current],p=lessons[current-1],n=lessons[current+1],ok=done.has(l.id);
+ $('#pager').innerHTML=(p?'<a href="#'+p.id+'">← 上一节</a>':'<span></span>')+
+ '<div class="row"><button id="complete" aria-pressed="'+ok+'">'+(ok?'✓ 已完成':'标记完成')+'</button><button class="primary" id="next">'+(n?'下一节 →':'返回首页')+'</button></div>';
+ $('#complete').onclick=()=>{if(ok)done.delete(l.id);else done.add(l.id);save();nav();pager();$('#complete').focus({preventScroll:true})};
+ $('#next').onclick=()=>location.hash=n?n.id:'start';
+}
+function simulate(){
+ let shown=142;
+ function status(){
+   const v=$('#b5').valueAsNumber;
+   $('#simStatus').textContent=!(Number.isInteger(v)&&v>0&&v<=999)?'请输入 1 到 999 的整数。':v===shown?'源表与图表一致。4 月实际 '+shown+' 单，目标 130 单。':'源表 B5 已改为 '+v+'。图表仍为 '+shown+'，请点“从源表刷新”。';
+ }
+ function refresh(){
+  const v=$('#b5').valueAsNumber;
+  if(!Number.isInteger(v)||v<1||v>999){status();return}
+  shown=v;
+  const max=Math.max(shown,160),target=[100,105,115,130];
+  $('#bars').innerHTML=[86,103,128,shown].map((a,i)=>'<div class="bars">'+[a,target[i]].map(n=>'<i style="height:'+n/max*135+'px"><span>'+n+'</span></i>').join('')+'</div>').join('');
+  status();
+ }
+ $('#b5').oninput=status;$('#simulate').onclick=refresh;$('#recover').onclick=()=>{$('#b5').value='142';refresh()};refresh();
+}
+function show(){
+ current=Math.max(0,lessons.findIndex(l=>l.id===location.hash.slice(1)));
+ const l=lessons[current];
+ document.title=l.title+' · PowerPoint Live';
+ $('#query').value='';nav();
+ const selected=$('nav a[aria-current]');
+ if(selected)selected.scrollIntoView({block:'nearest'});
+ $('#route').textContent='练习 '+num(current)+' / '+lessons.length;
+ $('#content').innerHTML=draw(l,current)+'<div class="pager" id="pager"></div>';
+ pager();if(l.id==='sync')simulate();
+ $('#sidebar').classList.remove('open');
+ window.scrollTo(0,0);
+}
+async function copyText(text){
+ try{await navigator.clipboard.writeText(text);notify('已复制，可在侧栏中按 Ctrl + V 粘贴。');return}catch{}
+ const temp=document.createElement('textarea');temp.value=text;temp.style='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0';document.body.append(temp);temp.focus();temp.select();
+ let ok=false;try{ok=document.execCommand('copy')}catch{}
+ temp.remove();if(ok)notify('已复制，可在侧栏中按 Ctrl + V 粘贴。');else window.prompt('浏览器限制了剪贴板访问，请手动复制以下内容。',text)
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');
+ if(!b)return;
+ const k=b.dataset.copy,s=b.dataset.stage;
+ if(k)copyText(k==='prompt'?lessons[current].prompt:sets[k]);
+ if(s){
+   $('.figures').dataset.state=s;
+   document.querySelectorAll('[data-stage]').forEach(n=>n.classList.toggle('active',n===b));
+   $('#edgeStatus').textContent={raw:'四个数字的内边距和起始位置不同。',box:'文本框底边重合，数字下缘仍然参差。',ink:'数字下缘靠齐橙线，文本框保留不同的内边距。'}[s];
+ }
+});
+$('#query').oninput=nav;
+$('#query').onkeydown=e=>{if(e.key==='Enter')$('#nav a')?.click()};
+$('#reset').onclick=()=>{if(confirm('确定清除手册中的练习进度？文稿不会改变。')){done.clear();save();nav();pager()}};
+$('#menu').onclick=()=>{$('#sidebar').classList.add('open');$('#query').focus()};
+$('#closeMenu').onclick=()=>$('#sidebar').classList.remove('open');
+$('#nav').onclick=e=>{if(e.target.closest('a'))$('#sidebar').classList.remove('open')};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#sidebar').classList.remove('open')});
+$('#print').onclick=()=>window.print();
+window.addEventListener('beforeprint',()=>$('#content').innerHTML=lessons.map(draw).join(''));
+window.addEventListener('afterprint',show);
+addEventListener('hashchange',show);
+show();
+</script></body></html>
