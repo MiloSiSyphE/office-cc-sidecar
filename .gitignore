@@ -19,3 +19,6 @@ scratch/
 artifacts/
 !excel/examples/CBT_Live_Raw.xlsx
 !excel/examples/HiddenRegression.xlsx
+!powerpoint/examples/Practice.pptx
+!powerpoint/examples/W27.xlsx
+!powerpoint/examples/W28.xlsx

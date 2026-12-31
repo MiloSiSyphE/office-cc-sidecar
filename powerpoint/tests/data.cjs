@@ -1,0 +1,16 @@
+const assert = require('node:assert/strict');
+const {parse,tsv,col,target,example,escape}=require('../src/lib.js');
+const fs=require('node:fs');
+assert.deepEqual(parse(tsv(example)),parse(fs.readFileSync(__dirname+'/../examples/Orders.tsv','utf8')));
+assert.equal(col(1),'A');assert.equal(col(26),'Z');assert.equal(col(27),'AA');assert.equal(col(200),'GR');
+assert.deepEqual(parse('a,b,c\r\n1,"2,000",\r\n'),[['a','b','c'],['1','2,000',null]]);
+assert.deepEqual(parse('a\tb\nc\t"hi\n""Tom"""'),[['a','b'],['c','hi\n"Tom"']]);
+assert.deepEqual(parse(tsv([['val','quote'],['12%',"hello\tworld\n你好"]])),[['val','quote'],['12%',"hello\tworld\n你好"]]);
+assert.deepEqual(parse('2\t3\t\r\n4\t5\t'),[['2','3',null],['4','5',null]]);
+assert.deepEqual(parse(''),[]);assert.deepEqual(parse('200'),[['200']]);
+assert.throws(()=>parse('a,b\n1'),/第 2 行/);
+assert.throws(()=>parse('a,"wrong'),/双引号/);
+assert.throws(()=>parse('a\t'.repeat(201)),/最多/);
+assert.deepEqual(target({slideId:10,shapes:[{id:2},{id:8}]}),{slideId:10,ids:[2,8]});
+assert.equal(escape('<img>'),'&lt;img&gt;');
+console.log('16 parser, escaping and selection checks passed');

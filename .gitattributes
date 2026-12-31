@@ -2,3 +2,5 @@
 *.pptx binary
 *.xlsx binary
 *.zip binary
+powerpoint/notices/** -text -whitespace
+powerpoint/examples/Orders.tsv -text whitespace=cr-at-eol

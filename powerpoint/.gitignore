@@ -1,0 +1,10 @@
+bridge-win/bin/
+bridge-win/obj/
+bridge-win/publish/
+src-tauri/target/
+src-tauri/gen/
+node_modules/
+dist/
+__pycache__/
+*.user
+*.log
