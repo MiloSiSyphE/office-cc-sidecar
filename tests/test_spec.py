@@ -89,6 +89,25 @@ class SpecTests(unittest.TestCase):
                 self.assertIn("Excel CC Sidecar v0.7.3.exe", text)
                 self.assertIn("Milo Zhuang", text)
 
+    def test_archived_release_074(self):
+        self.check_archives("0.7.4", ["WebView2Loader.dll"], "Excel CC Sidecar")
+        folder = ROOT / "releases/excel/v0.7.4"
+        base = "Excel CC Sidecar v0.7.4"
+        slug = base.replace(" ", "-")
+        with ZipFile(folder / (slug + "-source.zip")) as z:
+            self.assertIn("contact：<strong>Milo Zhuang</strong>", z.read(slug + "/src/components/AppInfo.tsx").decode())
+            config = json.loads(z.read(slug + "/src-tauri/tauri.conf.json"))
+            self.assertEqual(config["app"]["windows"][0]["title"], "Excel CC Sidecar")
+            self.assertEqual(config["identifier"], "com.milosisyphe.excellive")
+            template = z.read(slug + "/scripts/portable-readme.txt")
+            notes = [z.read(slug + "/README.md")]
+        with ZipFile(folder / (slug + "-Windows-x64.zip")) as z:
+            notes.extend(z.read(base + "/" + file) for file in ("README.txt", "Tutorial.html"))
+        self.assertEqual(notes[1].splitlines(), template.replace(b"{version}", b"0.7.4").splitlines())
+        for note in notes:
+            self.assertNotRegex(note.decode("utf-8-sig"), r"(?i)Milo Zhuang|milzhuang|作者")
+            self.assertIn(base + ".exe", note.decode("utf-8-sig"))
+
     def check_archives(self, version, extra_runtime=(), product="Excel Live Sidecar"):
         # The extracted excel/ working tree may evolve independently of this release.
         folder = ROOT / f"releases/excel/v{version}"
