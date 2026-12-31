@@ -1,4 +1,4 @@
-name: Windows build and smoke
+name: Excel CC Sidecar Windows build and smoke
 on:
   workflow_dispatch:
 
@@ -29,8 +29,9 @@ jobs:
         run: npm run test:ui
       - uses: actions/upload-artifact@v4
         with:
-          name: excel-live-sidecar-win-x64
+          name: excel-cc-sidecar-win-x64
           path: |
-            artifacts/*.exe
-            artifacts/*-portable.zip
+            artifacts/Excel-CC-Sidecar-v*-Windows-x64-setup.exe
+            artifacts/ExcelComBridge.exe
+            artifacts/Excel-CC-Sidecar-v*-Windows-x64.zip
           if-no-files-found: error

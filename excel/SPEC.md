@@ -1,8 +1,8 @@
-# 📋 Coding Agent 开发指令书：Excel Live Sidecar (Tauri v2 + Windows COM)
+# 📋 Coding Agent 开发指令书：Excel CC Sidecar (Tauri v2 + Windows COM)
 
 ## 1. 项目目标与核心架构
 
-构建一个面向 Windows 平台的原生 **Excel AI Sidecar 桌面应用**，实现以下四大核心体验：
+构建一个面向 Windows 平台的原生 **Excel CC Sidecar 桌面应用**，实现以下四大核心体验：
 
 1. **原生侧边栏吸附**：自动追踪系统当前活跃的 `Microsoft Excel` 窗口位置与大小，毫秒级紧贴其右侧边缘（支持一键将 Excel 缩放至屏幕左侧 68%，Sidecar 占据右侧 32%）。
 2. **反向选区实时感知**：通过 Excel 原生 COM 事件（`SheetSelectionChange`），当用户在 Excel 中框选单元格或移动光标时，Sidecar 顶部胶囊栏零延迟显示当前选区（如 `@Sheet1!B2:D10`），点击或按快捷键即可注入提问。
@@ -14,7 +14,7 @@
 ## 2. 项目目录结构规范
 
 ```text
-excel-live-sidecar/
+excel-cc-sidecar/
 ├── SPEC.md                              # 本架构开发规格书
 ├── AGENT_WORKFLOW_SPEC.md               # 内置注入给 Claude Code 的 Excel 业务与操作规范
 ├── src/                                 # [前端] React + TypeScript + Tailwind + xterm.js

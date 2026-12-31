@@ -2,11 +2,11 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
-    <Authors>milzhuang</Authors>
-    <Company>milzhuang</Company>
-    <Product>Excel Live Sidecar</Product>
-    <Copyright>Author: milzhuang</Copyright>
-    <Version>0.7.2</Version>
+    <Authors>Milo Zhuang</Authors>
+    <Company>Milo Zhuang</Company>
+    <Product>Excel CC Sidecar</Product>
+    <Copyright>Author: Milo Zhuang</Copyright>
+    <Version>0.7.3</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DebugType>embedded</DebugType>

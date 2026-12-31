@@ -1,11 +1,11 @@
 # Loaded by build.ps1. Stage only runtime files, never the developer's data or credentials.
 function New-PortableBundle([string]$Version, [string]$OutputDirectory) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $base = "Excel Live Sidecar v$Version"
+    $base = "Excel CC Sidecar v$Version"
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ("excel-portable-" + [guid]::NewGuid().ToString('N'))
     $folder = Join-Path $scratch $base
     $zip = Join-Path $scratch 'portable.zip'
-    $result = Join-Path $OutputDirectory "Excel-Live-Sidecar-v$($Version)_x64-portable.zip"
+    $result = Join-Path $OutputDirectory "Excel-CC-Sidecar-v$($Version)-Windows-x64.zip"
     $files = [ordered]@{
         "$base.exe" = Join-Path $AppRelease 'excel-live-sidecar.exe'
         'bin/ExcelComBridge.exe' = $Published

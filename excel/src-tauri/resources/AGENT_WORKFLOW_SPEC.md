@@ -1,4 +1,4 @@
-# 📐 Excel Live Agent 操作与业务工作流规范 (AGENT_WORKFLOW_SPEC.md)
+# 📐 Excel CC Sidecar 操作与业务工作流规范 (AGENT_WORKFLOW_SPEC.md)
 
 > **系统注入说明**：本规范在 Sidecar 启动本地 Claude Code 时通过 `--append-system-prompt` 自动加载，用于约束 Agent 在实时操控内存级 Excel 时的微异步节奏、安全防线以及五大核心业务场景的标准执行流。
 

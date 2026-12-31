@@ -172,7 +172,7 @@ struct Host {
 impl Host {
     fn access<T>(&self, op: impl FnOnce(&Services) -> Result<T, String>) -> Result<T, String> {
         let services = self.services.lock().map_err(|e| e.to_string())?;
-        op(services.as_ref().ok_or("Excel Live 正在退出")?)
+        op(services.as_ref().ok_or("Excel CC Sidecar 正在退出")?)
     }
 }
 
@@ -843,7 +843,7 @@ pub fn run() {
             set_copy_access
         ])
         .build(tauri::generate_context!())
-        .expect("Excel Live Sidecar setup failed");
+        .expect("Excel CC Sidecar setup failed");
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Ready) {
             startup::diagnostics::ready();

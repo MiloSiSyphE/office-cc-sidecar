@@ -1,7 +1,7 @@
 {
   "name": "excel-live-sidecar",
-  "version": "0.7.2",
-  "author": "milzhuang",
+  "version": "0.7.3",
+  "author": "Milo Zhuang",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,5 +1,5 @@
-﻿Excel Live Sidecar v{version}  |  Windows x64 免安装版
-作者 milzhuang
+﻿Excel CC Sidecar v{version}  |  Windows x64 免安装版
+作者 Milo Zhuang
 
 首次打开
 
@@ -7,7 +7,7 @@
    或「取消阻止」(Unblock)，勾选后点「应用」和「确定」。没有这项可继续解压。
 2. 右键 ZIP，选择「全部解压」，解压到本地新目录。不要直接在压缩包中启动程序。
    保留 bin、resources 文件夹及随包提供的 WebView2Loader.dll（如有），避免与旧版本混用。
-3. 用浏览器打开体验包里的 Tutorial.html，按提示启动 Excel Live Sidecar v{version}.exe。
+3. 用浏览器打开体验包里的 Tutorial.html，按提示启动 Excel CC Sidecar v{version}.exe。
    点 Chat 顶部「＋」，选择同目录的 CBT_Live_Raw.xlsx。等诊断完成，确认顶部「已固定」的文件名和副本标记。
 4. 在教程首页点「复制指令」。Chat 选择「高级」，粘贴并发送。希望减少弹窗时，发送前先按下文开启副本权限。
    教程和样本与主程序位于同一目录。如果缺少文件，请重新检查压缩包和解压目录。

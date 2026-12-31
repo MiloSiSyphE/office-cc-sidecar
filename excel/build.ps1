@@ -21,11 +21,11 @@ try {
     Copy-Item -Force -LiteralPath $Published -Destination $artifacts.FullName
     $outputs = @($portable,(Join-Path $artifacts.FullName 'ExcelComBridge.exe'))
     if (-not $PortableOnly) {
-        $installer = Join-Path $AppRelease "bundle/nsis/Excel Live Sidecar_$($version)_x64-setup.exe"
+        $installer = Join-Path $AppRelease "bundle/nsis/Excel CC Sidecar_$($version)_x64-setup.exe"
         if (-not (Test-Path -LiteralPath $installer) -or (Get-Item -LiteralPath $installer).Length -lt (Get-Item -LiteralPath $Sidecar).Length / 2) {
             throw "Missing or incomplete NSIS installer at $installer"
         }
-        $setup = Join-Path $artifacts.FullName "ExcelLiveSidecar-$version-win-x64-setup.exe"
+        $setup = Join-Path $artifacts.FullName "Excel-CC-Sidecar-v$version-Windows-x64-setup.exe"
         Copy-Item -Force -LiteralPath $installer -Destination $setup
         $outputs += $setup
     }

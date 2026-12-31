@@ -9,8 +9,18 @@
   -webkit-font-smoothing:antialiased;
 }
 .side-pane {background:var(--paper)}
-.app-credit {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 12px;color:#5a6b83;line-height:1.5;font-size:11px;margin-top:10px;user-select:text}
-.app-credit span+span {border-left:1px solid #cdd6e3;padding-left:12px}
+.app-credit {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;
+  border-top:1px solid var(--soft-edge);color:#5a6b83;user-select:text;
+  font-size:11px;line-height:1.4;white-space:nowrap;container-type:inline-size;
+}
+.side-pane > .app-credit {padding:5px 13px;background:#f7f9fc}
+.app-author strong {font-size:13px;font-weight:650;color:#273f6d;margin-left:2px}
+.app-version {font-variant-numeric:tabular-nums}
+.pref-root .app-credit {margin-top:10px;padding-top:8px}
+@container (max-width:295px) {.app-version > span {display:none}}
+@media (max-height:520px) {.side-pane > .app-credit {padding-block:2px}}
+.side-pane:has(.pref-root) > .app-credit {visibility:hidden}
 .toolbar {background:#f7f9fc;color:var(--ink);min-height:49px}
 .toolbar .tool {border-radius:7px}
 .toolbar .import-button {background:#233350;box-shadow:0 1px 2px #192d511a}

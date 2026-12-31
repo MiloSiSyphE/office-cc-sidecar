@@ -8,7 +8,6 @@ import { bindingRetry, type BindingRetry } from '../binding'
 import { Link2, ArrowUpRight, ClipboardCheck, FileSpreadsheet, FileUp, LoaderCircle, Plus, RefreshCw, ScanLine, X } from 'lucide-react'
 import { findingPreview, visibilityContext, visibilityReport, type Finding } from '../visibility'
 import { DiagnosticDetails, type DiagnosticData } from './VisibilityReport'
-import { AppCredit } from './AppCredit'
 import './import.css'
 
 function findingLabels():Record<string,string> {
@@ -177,7 +176,6 @@ export function Welcome({pick,loading,blockedReason,connect}:{pick:()=>void;load
     <p>{tr('导入后会在 Excel 中打开工作副本，保留原文件。','Import opens a working copy in Excel and keeps the original unchanged.')}</p>
     <button className="open-book" disabled={loading || !!blockedReason} onClick={connect}><Link2 size={15}/>{tr('连接已打开的工作簿','Connect to an open workbook')}</button>
     <p>{tr('直接连接将编辑原件。切换 Excel 窗口不会改变固定目标。','Connecting edits the original. Switching Excel windows keeps the same workbook pinned.')}</p>
-    <AppCredit/>
   </section>
 }
 

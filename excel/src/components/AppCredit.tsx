@@ -3,7 +3,7 @@ import { author, version } from '../../package.json'
 
 export function AppCredit() {
   return <small className="app-credit">
-    <span>Excel Live Sidecar v{version}</span>
-    <span>{tr('作者','Author')} {author}</span>
+    <span className="app-version"><span>Excel CC Sidecar </span>v{version}</span>
+    <span className="app-author">{tr('作者','By')} <strong translate="no">{author}</strong></span>
   </small>
 }

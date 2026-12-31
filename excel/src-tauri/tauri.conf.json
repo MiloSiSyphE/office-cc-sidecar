@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Excel Live Sidecar",
-  "version": "0.7.2",
+  "productName": "Excel CC Sidecar",
+  "version": "0.7.3",
   "identifier": "com.milosisyphe.excellive",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [{
       "label": "main",
-      "title": "Excel Live Sidecar",
+      "title": "Excel CC Sidecar",
       "width": 420, "height": 760, "minWidth": 280, "minHeight": 300,
       "dragDropEnabled": true, "resizable": true, "center": true, "backgroundColor": "#f7f9fc"
     }],
@@ -21,8 +21,8 @@
     }
   },
   "bundle": {
-    "publisher": "milzhuang",
-    "copyright": "Author: milzhuang",
+    "publisher": "Milo Zhuang",
+    "copyright": "Author: Milo Zhuang",
     "active": true, "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "externalBin": ["binaries/excel-com-bridge"],

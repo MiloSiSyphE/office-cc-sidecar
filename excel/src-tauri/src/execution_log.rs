@@ -675,7 +675,7 @@ pub fn export(owner: isize, english: bool) -> Result<Option<String>, String> {
     let mut buffer = vec![0u16; 32768];
     for (dest, c) in buffer
         .iter_mut()
-        .zip(format!("Excel-Live-Sidecar-{}.jsonl", now_ms()).encode_utf16())
+        .zip(format!("Excel-CC-Sidecar-{}.jsonl", now_ms()).encode_utf16())
     {
         *dest = c;
     }

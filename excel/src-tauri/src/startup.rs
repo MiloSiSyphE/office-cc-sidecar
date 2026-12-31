@@ -51,14 +51,14 @@ pub mod diagnostics {
         panic::set_hook(Box::new(move |error| {
             if thread::current().id() == main_thread && STARTING.swap(false, Ordering::AcqRel) {
                 let text = format!(
-                    "Excel Live Sidecar 无法启动。\n\n请完整解压便携包，保留 bin 和 resources 文件夹，再从解压目录运行主程序。安装版请尝试重新安装。\n\n如果文件齐全，请检查 Microsoft Edge WebView2 Runtime 是否已安装并可用。\n\n详细信息\n{error}"
+                    "Excel CC Sidecar 无法启动。\n\n请完整解压便携包，保留 bin 和 resources 文件夹，再从解压目录运行主程序。安装版请尝试重新安装。\n\n如果文件齐全，请检查 Microsoft Edge WebView2 Runtime 是否已安装并可用。\n\n详细信息\n{error}"
                 );
                 let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
                 unsafe {
                     let _ = MessageBoxW(
                         None,
                         PCWSTR(wide.as_ptr()),
-                        w!("Excel Live Sidecar"),
+                        w!("Excel CC Sidecar"),
                         MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TASKMODAL,
                     );
                 }
