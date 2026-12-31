@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "host": "powerpoint",
+  "sessionId": "s1",
+  "bindingId": "b1",
+  "turnId": "t1",
+  "planVersion": 1,
+  "mode": {"requested": "auto", "effective": "advanced", "reason": "跨页读取样式并独立核对十二周数据"},
+  "references": [
+    {"refId": "r1", "role": "style", "kind": "chartSeries", "revision": "v1", "read": ["line.color", "line.weightPt"]},
+    {"refId": "r2", "role": "source", "kind": "fixture", "revision": "v2", "read": ["week", "paid_usd", "refund_usd", "net_usd"]},
+    {"refId": "r3", "role": "target", "kind": "chartSeries", "revision": "v3", "write": ["line.color", "line.weightPt"]}
+  ],
+  "steps": [
+    {"stepId": "inspect", "operation": "compareSeries", "reads": ["r2", "r3"], "dependsOn": [], "onMismatch": "reportOnly"},
+    {"stepId": "sample", "operation": "sampleLine", "reads": ["r1"], "dependsOn": []},
+    {"stepId": "apply", "operation": "setSeriesLine", "reads": ["r1", "r3"], "target": "r3",
+     "set": {"line.color": "#365ACB", "line.weightPt": 1.5}, "dependsOn": ["sample", "inspect"]},
+    {"stepId": "verify", "operation": "verifySeries", "reads": ["r1", "r2", "r3"], "dependsOn": ["apply"],
+     "preserve": ["series.identity", "series.categories", "series.values", "chart.geometry", "slide.title", "slide.notes"]}
+  ]
+}

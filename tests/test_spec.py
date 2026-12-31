@@ -1,0 +1,99 @@
+"""Offline specification checks. These do not exercise Office or a real model."""
+
+import csv
+import json
+from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+import re
+import unittest
+from urllib.parse import unquote, urlsplit
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class SpecTests(unittest.TestCase):
+    def test_acceptance_ids(self):
+        expected = [f"{group}-{n:02}" for group, count in
+                    (("CORE", 8), ("PPT", 4), ("ADV", 3)) for n in range(1, count + 1)]
+        for path in ("docs/acceptance.md", "templates/validation.md"):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            ids = re.findall(r"^\|\s*([A-Z]+-\d+)\s*\|", text, re.MULTILINE)
+            self.assertCountEqual(ids, expected, path)  # Also catches duplicate rows.
+
+    def test_relative_links(self):
+        pages = [ROOT / "README.md", ROOT / "AGENTS.md"]
+        for folder in ("docs", "templates"):
+            pages.extend((ROOT / folder).rglob("*.md"))
+        for page in pages:
+            text = page.read_text(encoding="utf-8")
+            for target in re.findall(r"\[[^\]\n]*\]\(([^)\n]+)\)", text):
+                link = urlsplit(target.strip("<>"))
+                if link.scheme or link.netloc or not link.path:
+                    continue
+                with self.subTest(page=page.name, target=target):
+                    path = (page.parent / unquote(link.path)).resolve()
+                    self.assertIn(ROOT, (path, *path.parents))
+                    self.assertTrue(path.exists(), str(path))
+
+    def test_weekly_totals(self):
+        with (ROOT / "examples/weekly.csv").open(encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([r["week"] for r in rows], [f"W{i:02}" for i in range(1, 13)])
+        for row in rows:
+            net = Decimal(row["paid_usd"]) - Decimal(row["refund_usd"])
+            self.assertEqual(net, Decimal(row["net_usd"]), row["week"])
+        self.assertEqual(Decimal(rows[8]["net_usd"]), Decimal("22748.31"))
+
+    def test_example_plan(self):
+        plan = json.loads((ROOT / "examples/plan.json").read_text(encoding="utf-8"))
+        refs = {ref["refId"]: ref for ref in plan["references"]}
+        self.assertEqual(len(refs), len(plan["references"]))
+        self.assertCountEqual([r["role"] for r in refs.values()], ["source", "style", "target"])
+        self.assertEqual(plan["mode"]["effective"], "advanced")
+        done = set()
+        for step in plan["steps"]:
+            self.assertNotIn(step["stepId"], done)
+            self.assertLessEqual(set(step["dependsOn"]), done)
+            self.assertLessEqual(set(step["reads"]), set(refs))
+            if "target" in step or "set" in step:
+                ref = refs[step["target"]]
+                self.assertEqual(ref["role"], "target")
+                self.assertEqual(set(step["set"]), {"line.color", "line.weightPt"})
+                self.assertEqual(set(step["set"]), set(ref["write"]))
+            done.add(step["stepId"])
+        self.assertEqual(done, {"inspect", "sample", "apply", "verify"})
+        self.assertEqual(plan["steps"][-1]["stepId"], "verify")
+
+    def test_archived_release(self):
+        # The extracted excel/ working tree may evolve independently of this release.
+        folder = ROOT / "releases/excel/v0.7.1"
+        base = "Excel Live Sidecar v0.7.1"
+        slug = base.replace(" ", "-")
+        archives = {
+            slug + "-Windows-x64.zip": (base, [
+                base + ".exe", "bin/ExcelComBridge.exe", "CBT_Live_Raw.xlsx",
+                "Tutorial.html", "README.txt", "resources/AGENT_WORKFLOW_SPEC.md",
+                "resources/pty-LICENSE.txt",
+            ]),
+            slug + "-source.zip": (slug, [
+                "README.md", "build.ps1", "package.json", "src/App.tsx",
+                "src-tauri/src/lib.rs", "bridge-win/Program.cs",
+                "bridge-win/WorkbookAnchor.cs", "examples/CBT_Live_Raw.xlsx",
+                "examples/Tutorial.html",
+            ]),
+        }
+        lines = (folder / "SHA256SUMS").read_text(encoding="ascii").splitlines()
+        self.assertCountEqual(lines, [
+            f"{sha256((folder / name).read_bytes()).hexdigest()}  {name}" for name in archives
+        ])
+        for name, (prefix, files) in archives.items():
+            with self.subTest(archive=name), ZipFile(folder / name) as archive:
+                self.assertIsNone(archive.testzip())
+                for file in files:
+                    self.assertGreater(archive.getinfo(f"{prefix}/{file}").file_size, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
