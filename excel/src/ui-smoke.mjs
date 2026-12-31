@@ -258,14 +258,14 @@ try {
   const input = page.getByRole('textbox',{name:'提问'})
   const chat = data=>page.evaluate(value=>chatTest(value),data)
   const calls = name=>page.evaluate(n=>window.calls.filter(([cmd])=>cmd===n).map(([,args])=>args),name)
-  // The signature stays outside the scroll area, including while a workbook is pinned.
-  const checkCredit = async label => {
-    const stamp=page.locator('.side-pane > .app-credit')
+  // The contact stays outside the scroll area, including while a workbook is pinned.
+  const checkContact = async () => {
+    const stamp=page.locator('.side-pane > .app-info')
     assert.equal(await page.title(),'Excel CC Sidecar')
     assert.equal(app.windows[0].title,'Excel CC Sidecar')
-    assert.equal(await page.locator('meta[name="author"]').getAttribute('content'),'Milo Zhuang')
-    assert.equal(await stamp.locator('.app-author').textContent(),label+' Milo Zhuang')
-    assert.equal(await page.locator('.app-credit').count(),1)
+    assert.equal(await page.locator('meta[name="author"]').count(),0)
+    assert.equal(await stamp.locator('.app-contact').textContent(),'contact：Milo Zhuang')
+    assert.equal(await page.locator('.app-info').count(),1)
     assert(await stamp.evaluate(el=>{
       const name=el.querySelector('strong').getBoundingClientRect()
       const bar=el.getBoundingClientRect()
@@ -274,18 +274,18 @@ try {
         Math.abs(bar.bottom-innerHeight)<=1 && name.right<=innerWidth && innerWidth-name.right<20 &&
         name.left>el.querySelector('.app-version').getBoundingClientRect().right && name.height>0 &&
         el.contains(document.elementFromPoint(name.x+name.width/2,name.y+name.height/2))
-    }), 'Author must stay visible in the lower right, clear of the controls')
+    }), 'Contact must stay visible in the lower right, clear of the controls')
   }
   await button('选择 Excel 文件').waitFor()
-  await checkCredit('作者')
+  await checkContact()
   for (const width of [280,320,420]) {
     await page.setViewportSize({width,height:300})
-    await checkCredit('作者')
+    await checkContact()
   }
   await page.setViewportSize({width:420,height:760})
   assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN')
   await button('Switch to English').click()
-  await checkCredit('By')
+  await checkContact()
   await button('Choose an Excel file').waitFor()
   await page.reload()
   await button('Choose an Excel file').waitFor()
@@ -326,7 +326,7 @@ try {
   await page.evaluate(()=>emitTest('selection_changed',state.selection))
   await button('Excel preferences').click()
   const localeDialog=page.getByRole('dialog')
-  assert.equal(await localeDialog.locator('.app-author').textContent(),'By Milo Zhuang')
+  assert.equal(await localeDialog.locator('.app-contact').textContent(),'contact：Milo Zhuang')
   await localeDialog.getByRole('textbox',{name:'Additional preferences'}).fill('English and 中文')
   await localeDialog.getByRole('button',{name:'切换为中文'}).click()
   assert.equal(await localeDialog.getByRole('textbox',{name:'补充偏好'}).inputValue(),'English and 中文')
@@ -336,7 +336,7 @@ try {
   await localeDialog.getByRole('button',{name:'Cancel',exact:true}).click()
   for (const width of [280,320,360,420,460]) {
     await page.setViewportSize({width,height:760})
-    await checkCredit('By')
+    await checkContact()
     for(const selector of ['.toolbar','.binding-strip','.selection','.chat-foot']) {
       assert(await page.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector+' overflow at '+width)
     }
@@ -362,7 +362,7 @@ try {
   const pickRect = await button('选择 Excel 文件').boundingBox()
   const helpRect = await page.getByText('选中数据，再提问').boundingBox()
   assert(pickRect.x+pickRect.width < helpRect.x)
-  await checkCredit('作者')
+  await checkContact()
   await screenshot('workspace-start')
   await page.setViewportSize({width:420,height:760})
   await button('连接已打开的工作簿').click()
@@ -391,7 +391,7 @@ try {
   await page.getByText('已连接').waitFor()
   assert(await button('回退上轮').isDisabled())
   await page.getByText('华东').waitFor()
-  await checkCredit('作者')
+  await checkContact()
   await screenshot('pinned-zh')
   await button('暂停贴合').waitFor()
   await button('重新贴合').waitFor()
@@ -407,8 +407,8 @@ try {
   const modeButton = button('查看权限与启动诊断')
   assert.equal(await modeButton.innerText(),'模式待确认')
   await modeButton.click()
-  await prefsDialog.locator('.app-author').waitFor()
-  assert.equal(await prefsDialog.locator('.app-author').textContent(),'作者 Milo Zhuang')
+  await prefsDialog.locator('.app-contact').waitFor()
+  assert.equal(await prefsDialog.locator('.app-contact').textContent(),'contact：Milo Zhuang')
   const autoSwitch = prefsDialog.getByRole('checkbox',{name:'启动时请求 Auto Mode'})
   const regularSwitch = prefsDialog.getByRole('checkbox',{name:'自动允许常规 Excel 操作'})
   assert(await autoSwitch.isChecked())
@@ -1115,7 +1115,7 @@ try {
   await input.fill('参考 @图集!chart[LiveMix] 的样式，只改目标图。')
   await screenshot('references-mixed')
   await page.setViewportSize({width:280,height:560})
-  await checkCredit('作者')
+  await checkContact()
   await screenshot('references-narrow')
   assert(await page.evaluate(()=>['.reference-list','.composer'].every(q=>{
     const el=document.querySelector(q);return el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().bottom<=innerHeight
@@ -1531,7 +1531,7 @@ try {
   await button('重新连接').waitFor()
   assert(await button('导出日志').isEnabled())
   assert.deepEqual(errors, [])
-  console.log('UI smoke OK · zh/en switch, author, pin retry, anchored workbook, session and copy access, dashboard, permissions, diagnosis, aliases, references and rewind (mock IPC)')
+  console.log('UI smoke OK · zh/en switch, contact, pin retry, anchored workbook, session and copy access, dashboard, permissions, diagnosis, aliases, references and rewind (mock IPC)')
 } finally {
   await browser.close()
 }

@@ -1,5 +1,4 @@
 ﻿Excel CC Sidecar v{version}  |  Windows x64 免安装版
-作者 Milo Zhuang
 
 首次打开
 

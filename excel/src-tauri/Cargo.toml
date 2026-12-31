@@ -1,8 +1,7 @@
 [package]
 name = "excel-live-sidecar"
-version = "0.7.3"
+version = "0.7.4"
 description = "Excel CC Sidecar for Windows"
-authors = ["Milo Zhuang"]
 edition = "2021"
 rust-version = "1.85"
 publish = false

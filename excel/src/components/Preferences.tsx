@@ -7,7 +7,7 @@ import { PermissionSettings } from './PermissionSettings'
 import type { PolicyState } from '../use-permission-policy'
 import { StyleSampler } from './StyleSampler'
 import { Sheet } from './ChatPanels'
-import { AppCredit } from './AppCredit'
+import { AppInfo } from './AppInfo'
 import { applySample, defaultPreferences, slate, validColor, type ExcelPreferences, type ExcelProfile } from '../preferences'
 import './preferences.css'
 
@@ -171,7 +171,7 @@ export function Preferences({access,profile,loadError,running,retry,close,saved,
         </div>
         </>}
       </>}
-      <AppCredit/>
+      <AppInfo/>
     </div>
   </Sheet>
 }

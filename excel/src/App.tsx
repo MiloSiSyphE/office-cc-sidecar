@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { Download, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react'
-import { AppCredit } from './components/AppCredit'
+import { AppInfo } from './components/AppInfo'
 import { Toolbar, type Action } from './components/Toolbar'
 import { SelectionCapsule } from './components/SelectionCapsule'
 import { ChatPane, type ChatHandle } from './components/ChatPane'
@@ -304,7 +304,7 @@ export default function App() {
           {exporting ? <LoaderCircle className="animate-spin" size={13}/> : <Download size={13}/>}{tr('导出日志','Export log')}
         </button>
       </footer>
-      <AppCredit/>
+      <AppInfo/>
       {notice && (
         <div className="notice flex items-center gap-3" role="alert">
           <span className="min-w-0 flex-1 break-words">{systemText(notice)}</span>
