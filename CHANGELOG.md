@@ -1,5 +1,17 @@
 # 更新日志
 
+## [Excel CC Sidecar v0.7.3](https://github.com/MiloSiSyphE/office-live-sidecar/releases/tag/excel-v0.7.3) · 2026-12-31
+
+**Windows x64 预发布版 · 应用更名与作者署名**
+
+- Excel Live Sidecar 更名为 **Excel CC Sidecar**。窗口标题只显示应用名，程序文件、版本信息、离线教程和下载包同步更名。
+- **Milo Zhuang** 常驻侧栏右下角，打开工作簿或滚动对话时仍可见。窄窗口优先保留完整署名和版本号。中文显示「作者 Milo Zhuang」，英文显示「By Milo Zhuang」。[查看模拟工作簿界面](docs/images/excel-cc-sidecar-v073.png)。
+- 保留原应用标识、偏好目录、语言设置键和 MCP 服务名。导入工作副本、连接原件、回退和授权逻辑沿用 v0.7.2。
+
+**升级方法**　将 Windows ZIP 完整解压到新目录，保留 `WebView2Loader.dll`、`bin` 和 `resources`，运行 `Excel CC Sidecar v0.7.3.exe`。
+
+[软件、源码与校验值](releases/excel/v0.7.3/) · [使用与构建](excel/README.md) · [验证范围和实机步骤](excel/VALIDATION.md)
+
 ## [Excel Live Sidecar v0.7.2](https://github.com/MiloSiSyphE/office-live-sidecar/releases/tag/excel-v0.7.2) · 2026-12-31
 
 **Windows x64 预发布版 · 回退后继续操作同一份工作**

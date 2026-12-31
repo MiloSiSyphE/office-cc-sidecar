@@ -72,10 +72,27 @@ class SpecTests(unittest.TestCase):
     def test_archived_release_072(self):
         self.check_archives("0.7.2", ["WebView2Loader.dll"])
 
-    def check_archives(self, version, extra_runtime=()):
+    def test_archived_release_073(self):
+        self.check_archives("0.7.3", ["WebView2Loader.dll"], "Excel CC Sidecar")
+        folder = ROOT / "releases/excel/v0.7.3"
+        slug = "Excel-CC-Sidecar-v0.7.3"
+        with ZipFile(folder / (slug + "-source.zip")) as z:
+            config = json.loads(z.read(slug + "/src-tauri/tauri.conf.json"))
+            self.assertEqual(config["productName"], "Excel CC Sidecar")
+            self.assertEqual(config["app"]["windows"][0]["title"], "Excel CC Sidecar")
+            self.assertEqual(config["identifier"], "com.milosisyphe.excellive")
+            self.assertEqual(config["bundle"]["publisher"], "Milo Zhuang")
+            self.assertEqual(json.loads(z.read(slug + "/package.json"))["author"], "Milo Zhuang")
+        with ZipFile(folder / (slug + "-Windows-x64.zip")) as z:
+            for file in ("Tutorial.html", "README.txt"):
+                text = z.read("Excel CC Sidecar v0.7.3/" + file).decode("utf-8-sig")
+                self.assertIn("Excel CC Sidecar v0.7.3.exe", text)
+                self.assertIn("Milo Zhuang", text)
+
+    def check_archives(self, version, extra_runtime=(), product="Excel Live Sidecar"):
         # The extracted excel/ working tree may evolve independently of this release.
         folder = ROOT / f"releases/excel/v{version}"
-        base = f"Excel Live Sidecar v{version}"
+        base = f"{product} v{version}"
         slug = base.replace(" ", "-")
         archives = {
             slug + "-Windows-x64.zip": (base, [
