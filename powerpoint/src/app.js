@@ -529,12 +529,29 @@ async function tweakAnswer(yes){
   tweakTimer=setTimeout(hideTweak,8000);
  }finally{$('tweakYes').disabled=$('tweakNo').disabled=false;}
 }
+const OVERLOAD_METRICS=new Map(Object.entries({boxes:'对象数',textChars:'字数',requiredArea:'所需面积',availableArea:'可用面积',minFontPt:'最小字号'}));
+const OVERLOAD_VIOLATIONS=new Map(Object.entries({overlap:'对象重叠',margin:'超出安全边距',overflow:'内容溢出',font:'字号低于下限',font_too_small:'字号低于下限'}));
+function overloadValue(value){
+ return value==null?'':typeof value==='object'?JSON.stringify(value):String(value);
+}
+function overloadDetail({id,detail}){
+ if(id==='split'&&Array.isArray(detail?.page1)&&Array.isArray(detail?.page2))
+  return `第 1 页保留 ${detail.page1.length} 项，第 2 页放入 ${detail.page2.length} 项`;
+ if(id==='relax_font'&&Number.isFinite(detail?.suggestedMinFontPt))return `建议字号下限 ${detail.suggestedMinFontPt} pt`;
+ return overloadValue(detail);
+}
+function overloadViolation(v){
+ if(!v||typeof v!=='object')return overloadValue(v);
+ const label=OVERLOAD_VIOLATIONS.get(v.type)||overloadValue(v.type)||'布局违规';
+ const ids=Array.isArray(v.ids)?v.ids.filter(Number.isInteger).map(id=>'#'+id):[];
+ return ids.length?label+'（对象 '+ids.join('、')+'）':label;
+}
 function overloadCard(d){
  const c=card('页面信息密度过高'),opts=el('div','opts');
  line(c,d.reason||'在保持可读性的前提下无法排出美观的版面。');
- const metrics=Object.entries(d.metrics||{}).map(([k,v])=>k+'：'+str(v)).join('　·　');
+ const metrics=Object.entries(d.metrics||{}).map(([k,v])=>(OVERLOAD_METRICS.get(k)||k)+'：'+overloadValue(v)).join('　·　');
  if(metrics)line(c,metrics);
- if(d.violations?.length){const ul=el('ul');for(const v of d.violations)ul.append(el('li','',str(v)));c.append(ul);}
+ if(d.violations?.length){const ul=el('ul');for(const v of d.violations)ul.append(el('li','',overloadViolation(v)));c.append(ul);}
  line(c,'原稿未改动。','ok');
  const options=(d.options||[]).some(o=>o.id==='cancel')?d.options:[...(d.options||[]),{id:'cancel',label:'取消',detail:'保持原样'}];
  for(const o of options){
@@ -545,7 +562,7 @@ function overloadCard(d){
    opts.replaceWith(el('small','ok','已选择「'+o.label+'」。'+(r.message||'')+(follow&&draft?' 输入框有未发送内容，后续指令未自动发送：'+follow:'')));
    if(follow&&!draft){$('ask').value=follow;resize();dispatch('send');}
   });
-  b.append(el('strong','',o.label),el('small','',o.detail||''));opts.append(b);
+  b.append(el('strong','',o.label),el('small','',overloadDetail(o)));opts.append(b);
  }
  c.append(opts);scrollEnd();
 }

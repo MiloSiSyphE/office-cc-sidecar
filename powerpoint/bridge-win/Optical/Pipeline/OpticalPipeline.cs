@@ -4,7 +4,11 @@ internal enum OpticalOutcomeKind { Applied, GeometryOnly, PreviewOnly, Overload,
 
 /// <param name="Plan">Final suggested state (kept for HITL exit 1). Null when nothing was solved.</param>
 /// <param name="Visual">reviewed | partial:hints_unsatisfied | skipped:&lt;reason&gt;</param>
-internal sealed record OpticalOutcome(OpticalOutcomeKind Kind, string Visual, Plan? Plan, OverloadCard? Card, int Rounds, string Message, WriteBack? Written = null);
+internal sealed record OpticalOutcome(OpticalOutcomeKind Kind, string Visual, Plan? Plan, OverloadCard? Card, int Rounds,
+    string Message, WriteBack? Written = null, CriticReview? Review = null);
+
+internal sealed record CriticReview(CriticVerdict LastVerdict, string StopReason, IReadOnlyList<CriticRoundIssue> HintIssues);
+internal sealed record CriticRoundIssue(int Round, int? Id, string Reason);
 
 internal sealed record OpticalRequest(int SlideIndex, bool OriginalReadOnly, bool ConsentUpload, Constraints? Constraints = null, int MaxCriticRounds = 3);
 
@@ -23,6 +27,8 @@ internal sealed class OpticalPipeline(
     public OpticalOutcome Run(OpticalRequest req, CancellationToken ct)
     {
         string? shadow = null;
+        int rounds = 0;
+        CriticReview? review = null;
         OpticalStage stage = OpticalStage.ShadowClone;
         try
         {
@@ -50,12 +56,11 @@ internal sealed class OpticalPipeline(
 
             stage = OpticalStage.VisualReview;
             string visual = VisualSkipReason(req) ?? "reviewed";
-            int rounds = 0;
             if (visual != "reviewed") Step(stage, "skipped", visual);
             else
             {
                 Step(stage, "running");
-                (plan, visual, rounds) = ReviewLoop(shadow, original, limits, plan, req, ct);
+                (plan, visual) = ReviewLoop(shadow, original, limits, plan, req, ct, ref rounds, ref review);
                 Step(stage, visual == "reviewed" ? "done" : "skipped", visual);
             }
 
@@ -70,28 +75,32 @@ internal sealed class OpticalPipeline(
             if (isStale() || !PlanOps.SameSlide(original, readLive()))
             {
                 Step(stage, "failed", "stale");
-                return new OpticalOutcome(OpticalOutcomeKind.Stale, visual, plan, null, rounds, "演算期间绑定或当前页已变化，已放弃写入。");
+                return new OpticalOutcome(OpticalOutcomeKind.Stale, visual, plan, null, rounds, "演算期间绑定或当前页已变化，已放弃写入。", Review: review);
             }
             var written = writer.Apply(plan, ct);
             var expected = PlanOps.Apply(original, plan);
             if (!written.Verified || !PlanOps.SameSlide(expected, new Slide2D(original.Width, original.Height, written.Actual)))
             {
                 Step(stage, "failed", "readback");
-                return new OpticalOutcome(OpticalOutcomeKind.Failed, visual, plan, null, rounds, "写回后读回与方案不一致：" + written.Detail, written);
+                return new OpticalOutcome(OpticalOutcomeKind.Failed, visual, plan, null, rounds, "写回后读回与方案不一致：" + written.Detail, written, review);
             }
             Step(stage, "done");
             var kind = visual == "reviewed" || visual.StartsWith("partial") ? OpticalOutcomeKind.Applied : OpticalOutcomeKind.GeometryOnly;
-            return new OpticalOutcome(kind, visual, plan, null, rounds, kind == OpticalOutcomeKind.Applied ? "已应用。" : "已按几何规则应用，未做视觉评审。", written);
+            var message = visual.StartsWith("partial") ? "已应用通过几何校验的方案，视觉评审未达标。"
+                : kind == OpticalOutcomeKind.Applied ? "已应用。" : "已按几何规则应用，未完成视觉评审。";
+            return new OpticalOutcome(kind, visual, plan, null, rounds, message, written, review);
         }
         catch (OperationCanceledException)
         {
             Step(stage, "failed", "cancelled");
-            return new OpticalOutcome(OpticalOutcomeKind.Cancelled, "skipped:cancelled", null, null, 0, "已取消，原稿未改动。");
+            return new OpticalOutcome(OpticalOutcomeKind.Cancelled, "skipped:cancelled", null, null, rounds, "已取消，原稿未改动。",
+                Review: review == null ? null : review with { StopReason = "cancelled" });
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or ArgumentException or FormatException or UnauthorizedAccessException)
         {
             Step(stage, "failed", e.GetType().Name);
-            return new OpticalOutcome(OpticalOutcomeKind.Failed, "skipped:error", null, null, 0, "失败：" + e.Message);
+            return new OpticalOutcome(OpticalOutcomeKind.Failed, "skipped:error", null, null, rounds, "失败：" + e.Message,
+                Review: review == null ? null : review with { StopReason = "error" });
         }
         finally
         {
@@ -104,10 +113,15 @@ internal sealed class OpticalPipeline(
         : !req.ConsentUpload ? "skipped:no_consent"
         : llm is not { Available: true } ? "skipped:llm_unavailable" : null;
 
-    (Plan plan, string visual, int rounds) ReviewLoop(string shadow, Slide2D original, Constraints limits, Plan plan, OpticalRequest req, CancellationToken ct)
+    (Plan plan, string visual) ReviewLoop(string shadow, Slide2D original, Constraints limits, Plan plan, OpticalRequest req,
+        CancellationToken ct, ref int rounds, ref CriticReview? review)
     {
+        const string partial = "partial:hints_unsatisfied";
         var current = PlanOps.Apply(original, plan);
-        int rounds = 0;
+        var rendered = original;
+        var issues = new List<CriticRoundIssue>();
+        void Record(int round, IEnumerable<CriticHintIssue> rejected) =>
+            issues.AddRange(rejected.Select(h => new CriticRoundIssue(round, h.Id, h.Reason)));
         while (rounds < req.MaxCriticRounds)
         {
             ct.ThrowIfCancellationRequested();
@@ -118,21 +132,43 @@ internal sealed class OpticalPipeline(
             CriticVerdict verdict;
             try
             {
-                ShadowDeck.ApplyPlan(shadow, req.SlideIndex, PlanOps.Diff(original, current));
+                ShadowDeck.ApplyPlan(shadow, req.SlideIndex, PlanOps.Diff(rendered, current));
+                rendered = current;
                 renderer.RenderPng(shadow, req.SlideIndex, png, ct);
-                verdict = VlmCritic.ReviewAndDelete(llm!, png, current, ct);
+                verdict = VlmCritic.Review(llm!, png, current, ct);
             }
             catch (Exception e) when (e is LlmUnavailableException or VlmCritic.CriticFormatException)
             {
-                VlmCritic.Delete(png);
-                return (PlanOps.Diff(original, current), "skipped:" + (e is LlmUnavailableException ? "llm_unavailable" : "critic_format"), rounds);
+                string reason = e is LlmUnavailableException ? "llm_unavailable" : "critic_format";
+                if (review != null) review = review with { StopReason = reason };
+                return (plan, "skipped:" + reason);
             }
-            if (verdict.Pass) return (PlanOps.Diff(original, current), "reviewed", rounds);
-            // Negative feedback: re-solve from what was just reviewed. Hard constraints always win over hints.
-            var next = LayoutSolver.Solve(current, limits, new SolverOptions(), verdict.Hints);
-            if (!next.Solved || next.Plan.Moves.Count == 0) return (PlanOps.Diff(original, current), "partial:hints_unsatisfied", rounds);
+            finally { VlmCritic.Delete(png); }
+
+            Record(rounds, verdict.RejectedHints);
+            review = new CriticReview(verdict, "passed", issues);
+            plan = PlanOps.Diff(original, current);
+            if (verdict.Pass) return (plan, "reviewed");
+            if (verdict.Hints.Count == 0)
+            {
+                review = review with { StopReason = verdict.RejectedHints.Count == 0 ? "no_hints" : "no_valid_hints" };
+                return (plan, partial);
+            }
+            if (rounds == req.MaxCriticRounds)
+            {
+                Record(rounds, verdict.Hints.Select(h => new CriticHintIssue(h.Id, "round_limit")));
+                review = review with { StopReason = "round_limit" };
+                return (plan, partial);
+            }
+            var next = LayoutSolver.Core(current, limits, new SolverOptions(), verdict.Hints, buildCard: false);
+            Record(rounds, next.DroppedHints);
+            if (!next.Solved || next.Plan.Moves.Count == 0)
+            {
+                review = review with { StopReason = next.Solved ? "no_effective_hints" : "hard_constraints" };
+                return (plan, partial);
+            }
             current = PlanOps.Apply(current, next.Plan);
         }
-        return (PlanOps.Diff(original, current), "partial:hints_unsatisfied", rounds);
+        return (plan, "skipped:round_limit");
     }
 }

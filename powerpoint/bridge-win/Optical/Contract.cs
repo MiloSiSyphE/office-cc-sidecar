@@ -50,10 +50,13 @@ internal enum OpticalStage { ShadowClone, GeometrySolve, VisualReview, Apply }
 internal sealed record OpticalProgress(OpticalStage Stage, string State, string Detail = "");
 
 /// <summary>Structured result of the visual critic. Scores are 0..10.</summary>
-internal sealed record CriticVerdict(double Whitespace, double Contrast, double Flow, double Balance, bool Pass, IReadOnlyList<CriticHint> Hints, string Summary);
+internal sealed record CriticVerdict(double Whitespace, double Contrast, double Flow, double Balance, bool Pass,
+    IReadOnlyList<CriticHint> Hints, string Summary, IReadOnlyList<CriticHintIssue> RejectedHints);
 
 /// <summary>A suggestion from the critic: nudge/resize/scale font of one shape, in points. Advisory only.</summary>
-internal sealed record CriticHint(int Id, double Dx, double Dy, double Dw, double Dh, double FontScale, string Note);
+internal sealed record CriticHint(int Id, double Dx, double Dy, double Dw, double Dh, double FontScale);
+
+internal sealed record CriticHintIssue(int? Id, string Reason);
 
 // ---- boundary interfaces: COM implementations live only in OpticalHost.cs ----
 

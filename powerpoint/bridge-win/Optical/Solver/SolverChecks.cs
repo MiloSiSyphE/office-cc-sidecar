@@ -92,9 +92,11 @@ internal static class SolverChecks
 
         // ---- Hints ----
         var calm = new Slide2D(720, 405, [new ShapeBox(1, "text", 100, 100, 200, 40, 14, 10), new ShapeBox(2, "text", 400, 100, 200, 40, 14, 10)]);
-        var hint = LayoutSolver.Solve(calm, limits, new SolverOptions(), [new CriticHint(1, 20, 0, 0, 0, 1, "nudge"), new CriticHint(2, 0, 400, 0, 0, 1, "off page"), new CriticHint(99, 1, 1, 0, 0, 1, "ghost")]);
-        Check(hint.Solved && hint.Plan.Moves.Any(m => m.Id == 1 && Math.Abs(m.X - 120) < 1e-6), "benign hint is applied");
-        Check(hint.DroppedHintIds.Contains(2) && hint.DroppedHintIds.Contains(99) && !hint.Plan.Moves.Any(m => m.Id == 2), "hint that breaks a hard limit or targets nothing is dropped");
+        var hint = LayoutSolver.Solve(calm, limits with { MinFontPt = 18 }, new SolverOptions(), [new CriticHint(1, 0.25, 0, 0, 0, 1), new CriticHint(2, 0, 400, 0, 0, 1), new CriticHint(99, 1, 1, 0, 0, 1)]);
+        Check(hint.Solved && hint.Plan.Moves.Any(m => m.Id == 1 && Math.Abs(m.X - 100.25) < 1e-6 && m.FontPt == 0), "a sub-point nudge leaves the font unchanged at a scale of one");
+        Check(hint.DroppedHints.SequenceEqual([new(2, "hard_constraint"), new(99, "unknown_target")]) && !hint.Plan.Moves.Any(m => m.Id == 2), "hard-limit and unknown-target hints have specific reasons");
+        var tiny = LayoutSolver.Solve(calm, limits, new SolverOptions(), [new CriticHint(1, 0.001, 0, 0, 0, 1), new CriticHint(2, 0, 0, 0, 0, 1)]);
+        Check(tiny.Solved && tiny.Plan.Moves.Count == 0 && tiny.DroppedHints.SequenceEqual([new(1, "below_threshold"), new(2, "no_effect")]), "sub-precision and no-op hints are identified");
 
         // ---- Overload card ----
         var json = tripResult.Overload!.ToJson();

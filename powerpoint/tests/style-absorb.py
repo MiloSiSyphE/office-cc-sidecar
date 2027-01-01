@@ -20,20 +20,27 @@ SENTINELS = ["SECRET-BODY-7731", "SECRET-NOTES-4410", "SECRET-NAME-9921", "SECRE
 
 
 def deck(path: Path, margin: int, title_pt: int, body_pt: int, color: str, slides: int = 3) -> None:
-    def sp(i, x, y, w, h, pt, text, ph=""):
+    def sp(i, x, y, w, h, pt, text, ph="", fonts="", adj=""):
         return (f"<p:sp><p:nvSpPr><p:cNvPr id='{i}' name='{SENTINELS[2]}' descr='{SENTINELS[3]}'/><p:cNvSpPr/><p:nvPr>{ph}</p:nvPr></p:nvSpPr>"
                 f"<p:spPr><a:xfrm><a:off x='{x * 12700}' y='{y * 12700}'/><a:ext cx='{w * 12700}' cy='{h * 12700}'/></a:xfrm>"
+                f"<a:prstGeom prst='roundRect'><a:avLst>{adj}</a:avLst></a:prstGeom>"
                 f"<a:solidFill><a:srgbClr val='{color}'/></a:solidFill></p:spPr>"
-                f"<p:txBody><a:bodyPr/><a:p><a:r><a:rPr sz='{pt * 100}'/><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>")
+                f"<p:txBody><a:bodyPr/><a:p><a:r><a:rPr sz='{pt * 100}'>{fonts}</a:rPr><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>")
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("[Content_Types].xml", "<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Default Extension='xml' ContentType='application/xml'/></Types>")
         ids = "".join(f"<p:sldId id='{256 + n}' r:id='rId{n + 1}'/>" for n in range(slides))
         z.writestr("ppt/presentation.xml", f"<p:presentation {NS}><p:sldIdLst>{ids}</p:sldIdLst><p:sldSz cx='9144000' cy='5143500'/></p:presentation>")
         z.writestr("ppt/_rels/presentation.xml.rels", "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"
                    + "".join(f"<Relationship Id='rId{n + 1}' Type='{REL}slide' Target='slides/slide{n + 1}.xml'/>" for n in range(slides)) + "</Relationships>")
+        z.writestr("ppt/theme/theme1.xml", f"<a:theme {NS}><a:themeElements><a:fontScheme>"
+                   "<a:majorFont><a:latin typeface='Theme Display'/><a:ea typeface='主题标题'/></a:majorFont>"
+                   "<a:minorFont><a:latin typeface='Theme Text'/><a:ea typeface='主题正文'/></a:minorFont>"
+                   "</a:fontScheme></a:themeElements></a:theme>")
         for n in range(slides):
-            body = sp(2, margin, margin + 70 + n * 5, 720 - 2 * margin, 200, body_pt, SENTINELS[0])
-            title = sp(3, margin, margin, 720 - 2 * margin, 50, title_pt, "Title " + SENTINELS[0], "<p:ph type='title'/>")
+            body_fonts = "<a:latin typeface='Example Text'/><a:ea typeface='示例正文'/>" if n < 2 else ""
+            body = sp(2, margin, margin + 70 + n * 5, 720 - 2 * margin, 200, body_pt, SENTINELS[0], fonts=body_fonts)
+            title = sp(3, margin, margin, 720 - 2 * margin, 50, title_pt, "Title " + SENTINELS[0], "<p:ph type='title'/>",
+                       "<a:latin typeface='Example Display'/><a:ea typeface='示例标题'/>", "<a:gd name='adj' fmla='val 20000'/>")
             z.writestr(f"ppt/slides/slide{n + 1}.xml", f"<p:sld {NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id='1' name=''/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{title}{body}</p:spTree></p:cSld></p:sld>")
         z.writestr("ppt/notesSlides/notesSlide1.xml", f"<p:notes {NS}><a:t>{SENTINELS[1]}</a:t></p:notes>")
         z.writestr("docProps/core.xml", "<cp:coreProperties xmlns:cp='http://schemas.openxmlformats.org/package/2006/metadata/core-properties'><dc:title xmlns:dc='http://purl.org/dc/elements/1.1/'>SECRET-TITLE-5521</dc:title></cp:coreProperties>")
@@ -65,4 +72,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 17 <= profile["metrics"]["bodyFontPt"]["mean"] <= 21 and 29 <= profile["metrics"]["titleFontPt"]["mean"] <= 35
     assert {p["rgb"] for p in profile["palette"]} >= {"#365ACB", "#576778"}
     assert subprocess.run(cmd[:-3] + [str(tmp / "missing.pptx")], capture_output=True, text=True, timeout=60).returncode == 1
-    print("Layer 1 offline: 3 synthetic decks -> Style Profile with distributions, palette, no text/name/path leakage, llmSynthesized=false")
+    fonts = profile["fontFamily"]
+    assert fonts["recommendedTitle"] == "Example Display" and fonts["recommendedBody"] == "Example Text"
+    assert {i["family"]: i["count"] for i in fonts["titleFonts"]} == {"Example Display": 9, "示例标题": 9}
+    assert {i["family"]: i["count"] for i in fonts["bodyFonts"]} == {"Example Text": 6, "示例正文": 6, "Theme Text": 3, "主题正文": 3}
+    corners = profile["cornerRadius"]
+    assert corners["n"] == 18 and corners["p10"] == 0.1667 and corners["p90"] == 0.2 and corners["p50"] == 0.1833
+    print("Layer 1 offline: 3 synthetic decks -> distributions, palette, font families and roundRect radii, no text/name/path leakage, llmSynthesized=false")

@@ -18,13 +18,14 @@ internal static class PlanOps
         var old = before.Boxes.ToDictionary(b => b.Id);
         var moves = new List<Move>();
         foreach (var b in after.Boxes)
-            if (old.TryGetValue(b.Id, out var o) && !Same(o, b)) moves.Add(new Move(b.Id, b.X, b.Y, b.W, b.H, Math.Abs(b.FontPt - o.FontPt) > FontTol ? b.FontPt : 0));
+            if (old.TryGetValue(b.Id, out var o) && !Same(o, b, 0, 0))
+                moves.Add(new Move(b.Id, b.X, b.Y, b.W, b.H, b.FontPt != o.FontPt ? b.FontPt : 0));
         return new Plan(moves);
     }
 
-    public static bool Same(ShapeBox a, ShapeBox b, double tol = Tol) =>
+    public static bool Same(ShapeBox a, ShapeBox b, double tol = Tol, double fontTol = FontTol) =>
         Math.Abs(a.X - b.X) <= tol && Math.Abs(a.Y - b.Y) <= tol && Math.Abs(a.W - b.W) <= tol && Math.Abs(a.H - b.H) <= tol
-        && Math.Abs(a.FontPt - b.FontPt) <= FontTol;
+        && Math.Abs(a.FontPt - b.FontPt) <= fontTol;
 
     /// <summary>Same shape ids and geometry, and the same amount of text in each.</summary>
     public static bool SameSlide(Slide2D a, Slide2D b, double tol = Tol)

@@ -179,6 +179,8 @@ $sheet.PageSetup.FitToPagesTall = 1
 
 开发入口准备 Bridge 和工作流，启动 Vite 与 Tauri。前端支持热更新，Rust 由 Tauri 监视。修改 C# 或根目录工作流后，退出应用并重跑开发入口。应用运行时请勿覆盖正在使用的 Bridge。两个入口会创建 `src-tauri\binaries\excel-com-bridge-x86_64-pc-windows-msvc.exe`，安装后由 Tauri 去掉目标后缀。
 
+手动构建应用可在 `excel/` 运行 `npm run tauri build`。若直接用 Cargo，先按上述脚本准备 Bridge 和工作流并运行 `npm run build`，然后运行 `cargo build --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol`。缺少 `tauri/custom-protocol` 时，即使使用 `--release`，WebView 仍会尝试连接 Vite 开发地址 `127.0.0.1:1420`。
+
 ## 复验
 
 本版实测范围及公式回归命令见 [VALIDATION.md](VALIDATION.md)。
@@ -197,6 +199,8 @@ powershell.exe -NoProfile -STA -File .\scripts\advanced-smoke.ps1
 ```
 
 前五项不需要真实工作簿。UI 测试运行真实 React 与 Chat，使用 Edge 或 `CHROMIUM_PATH` 指定的 Chromium，并模拟 Tauri 通信。最后一项需要交互式 Windows 会话和桌面 Excel。它只允许使用新建的独立 Excel 进程，测试结束后关闭临时工作簿且不保存。运行中不要操作它新开的 Excel 窗口。加 `-IncludeVba` 才会在临时工作簿内创建和运行算术测试函数，脚本不会改信任中心设置。加 `-IncludePivotChart` 检查原生透视图绑定。两项可分别启用。
+
+Windows 11 / Office 16 复测时，`excel-smoke.ps1` 的两次普通图表创建会先选中透视表范围之外的空白单元格。Excel 的 `SeriesCollection.NewSeries` 不支持 PivotChart。若仍出现 `0x800A03EC`，需在实机确认新图表的 `PivotLayout` 和创建前选区，才能确定原因。`excel-smoke.ps1` 和 `hidden-smoke.ps1` 通过整行或整列对象的 COM 属性写入 `Hidden`，随后由独立桥接客户端读回范围和计数。
 
 本地权限测试可在 Windows 上运行 `cargo test --manifest-path src-tauri/Cargo.toml --lib permission_cli_smoke -- --ignored --nocapture`，使用真实 Claude Code 和模拟 API、MCP。环境变量见 VALIDATION.md。
 

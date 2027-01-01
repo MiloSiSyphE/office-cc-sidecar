@@ -19,7 +19,10 @@ if (!$Sample) {
 }
 $Sample=(Resolve-Path -LiteralPath $Sample).ProviderPath
 function Assert-RotSample([string]$File) {
-    if ((Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne '7AB8D22CFA9C8117005CD7DA9E43EA27ED5944212D1DDF4A8BA80BD8FEA7DF24') {
+    $stream=[IO.FileStream]::new($File,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+    try { $hash=(Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+    finally { $stream.Dispose() }
+    if ($hash -ne '7AB8D22CFA9C8117005CD7DA9E43EA27ED5944212D1DDF4A8BA80BD8FEA7DF24') {
         throw 'Expected the unchanged CBT_Live_Raw.xlsx fixture.'
     }
 }

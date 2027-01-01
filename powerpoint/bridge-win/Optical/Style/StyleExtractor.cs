@@ -9,7 +9,9 @@ using System.Xml.Linq;
 /// <summary>One shape reduced to kind and a bbox on the 24x16 grid. No text, names or alt text.</summary>
 internal sealed record SkelItem(string Kind, int X, int Y, int W, int H);
 
-internal sealed record SlideFeatures(int Index, IReadOnlyDictionary<string, double> Samples, IReadOnlyList<SkelItem> Skeleton, IReadOnlyDictionary<string, int> Colors);
+internal sealed record SlideFeatures(int Index, IReadOnlyDictionary<string, double> Samples, IReadOnlyList<SkelItem> Skeleton,
+    IReadOnlyDictionary<string, int> Colors, IReadOnlyDictionary<string, int> TitleFonts, IReadOnlyDictionary<string, int> BodyFonts,
+    IReadOnlyList<double> CornerRadii);
 
 /// <summary>Everything the modeler needs from one deck. Skipped holds one content-free reason per unreadable slide.</summary>
 internal sealed record DeckFeatures(string Hash8, double SlideW, double SlideH, IReadOnlyList<SlideFeatures> Slides, IReadOnlyList<string> Skipped);
@@ -37,6 +39,7 @@ internal static class StyleExtractor
         using (zip)
         {
             var pkg = new Pkg(zip);
+            var defaultTheme = new Lazy<XDocument?>(pkg.DefaultTheme);
             XDocument pres;
             try { pres = pkg.Xml("ppt/presentation.xml") ?? throw new FormatException("missing ppt/presentation.xml"); }
             catch (Exception e) when (e is XmlException or InvalidDataException) { throw new FormatException("unreadable ppt/presentation.xml"); }
@@ -56,7 +59,7 @@ internal static class StyleExtractor
                     if (!rels.TryGetValue((string?)slideId.Attribute(R + "id") ?? "", out var rel)) { skipped.Add($"slide {index}: unresolved relationship"); continue; }
                     var doc = pkg.Xml(rel.Target);
                     if (doc == null) { skipped.Add($"slide {index}: part missing"); continue; }
-                    slides.Add(ReadSlide(pkg, index, rel.Target, doc, w, h));
+                    slides.Add(ReadSlide(pkg, index, rel.Target, doc, defaultTheme, w, h));
                 }
                 catch (Exception e) { skipped.Add($"slide {index}: {e.GetType().Name}"); }
             }
@@ -64,12 +67,13 @@ internal static class StyleExtractor
         }
     }
 
-    static SlideFeatures ReadSlide(Pkg pkg, int index, string part, XDocument doc, double w, double h)
+    static SlideFeatures ReadSlide(Pkg pkg, int index, string part, XDocument doc, Lazy<XDocument?> defaultTheme, double w, double h)
     {
         var tree = doc.Descendants(P + "spTree").FirstOrDefault() ?? throw new FormatException("no shape tree");
         var layout = pkg.Related(part, "/slideLayout");
         var master = layout == null ? null : pkg.Related(layout.Value.Part, "/slideMaster");
         var ctx = new Inherit(layout?.Doc, master?.Doc, master?.Doc.Descendants(P + "txStyles").FirstOrDefault());
+        var theme = (master is { } m ? pkg.Related(m.Part, "/theme")?.Doc : null) ?? defaultTheme.Value;
         var boxes = new List<ShapeBox>();
         var spacings = new List<double>();
         int position = 0;
@@ -80,7 +84,77 @@ internal static class StyleExtractor
         var skeleton = StyleMetrics.Content(slide).Select(b => Cell(b, slide)).ToList();
         var colors = doc.Descendants(A + "srgbClr").Select(c => (string?)c.Attribute("val")).OfType<string>()
             .Where(v => Hex6.IsMatch(v)).GroupBy(v => "#" + v.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.Count());
-        return new SlideFeatures(index, StyleMetrics.Measure(slide, spacings.Count > 0 ? spacings.Average() : 0), skeleton, colors);
+        var (titles, bodies) = ReadFonts(tree, ctx, theme?.Descendants(A + "fontScheme").FirstOrDefault());
+        var radii = tree.Descendants(P + "spPr").Elements(A + "prstGeom")
+            .Where(g => (string?)g.Attribute("prst") == "roundRect").Select(CornerRadius).ToList();
+        return new SlideFeatures(index, StyleMetrics.Measure(slide, spacings.Count > 0 ? spacings.Average() : 0), skeleton, colors, titles, bodies, radii);
+    }
+
+    static (Dictionary<string, int> Titles, Dictionary<string, int> Bodies) ReadFonts(XElement tree, Inherit ctx, XElement? theme)
+    {
+        var titles = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var bodies = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        string? ThemeFont(bool major, string script) =>
+            Typeface(theme?.Element(A + (major ? "majorFont" : "minorFont")), script);
+        string? Resolve(string? family, bool major, string script) => family switch
+        {
+            "+mj-lt" => ThemeFont(true, "latin"),
+            "+mj-ea" => ThemeFont(true, "ea"),
+            "+mn-lt" => ThemeFont(false, "latin"),
+            "+mn-ea" => ThemeFont(false, "ea"),
+            null => ThemeFont(major, script),
+            _ => family,
+        };
+        string[] scripts = ["latin", "ea"];
+        void Count(Dictionary<string, int> counts, IEnumerable<string?> families)
+        {
+            foreach (var family in families.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+                counts[family] = counts.GetValueOrDefault(family) + 1;
+        }
+        foreach (var shape in tree.Descendants(P + "sp"))
+        {
+            var ph = PhOf(shape);
+            string? role = ph == null ? null : Role(ph);
+            if (role is "dt" or "ftr" or "sldNum" or "hdr") continue;
+            bool title = role == "title";
+            string? fontRef = (string?)shape.Element(P + "style")?.Element(A + "fontRef")?.Attribute("idx");
+            bool major = fontRef is "major" || fontRef != "minor" && title;
+            var inherited = new[] { shape, ph == null ? null : Holder(ctx.Layout, ph), ph == null ? null : Holder(ctx.Master, ph) };
+            var masterStyle = ctx.TextStyles?.Element(P + (title ? "titleStyle" : ph != null ? "bodyStyle" : "otherStyle"));
+            foreach (var para in shape.Element(P + "txBody")?.Elements(A + "p") ?? [])
+            {
+                var paraProps = para.Element(A + "pPr");
+                int level = Math.Clamp((int)(Num(paraProps?.Attribute("lvl")) ?? 0), 0, 8) + 1;
+                var levelName = A + $"lvl{level}pPr";
+                var defaults = inherited.Select(s => s?.Element(P + "txBody")?.Element(A + "lstStyle")?.Element(levelName))
+                    .Append(masterStyle?.Element(levelName)).Prepend(paraProps).Select(p => p?.Element(A + "defRPr")).ToArray();
+                foreach (var run in para.Elements().Where(r => r.Name == A + "r" || r.Name == A + "fld"))
+                {
+                    if (string.IsNullOrWhiteSpace((string?)run.Element(A + "t"))) continue;
+                    Count(title ? titles : bodies, scripts.Select(script => Resolve(
+                        Typeface(run.Element(A + "rPr"), script) ?? defaults.Select(p => Typeface(p, script)).OfType<string>().FirstOrDefault(), major, script)));
+                }
+            }
+        }
+        if (titles.Count == 0) Count(titles, scripts.Select(s => ThemeFont(true, s)));
+        if (bodies.Count == 0) Count(bodies, scripts.Select(s => ThemeFont(false, s)));
+        return (titles, bodies);
+    }
+
+    static string? Typeface(XElement? props, string script)
+    {
+        var value = ((string?)props?.Element(A + script)?.Attribute("typeface"))?.Trim();
+        return value is "+mj-lt" or "+mj-ea" or "+mn-lt" or "+mn-ea" ? value : StyleModeler.FontName(value);
+    }
+
+    // DrawingML roundRect uses a 1/100000 factor of the shorter edge (default 16667).
+    static double CornerRadius(XElement geometry)
+    {
+        string? formula = (string?)geometry.Element(A + "avLst")?.Elements(A + "gd")
+            .FirstOrDefault(g => (string?)g.Attribute("name") == "adj")?.Attribute("fmla");
+        return formula is not null && formula.StartsWith("val ", StringComparison.Ordinal)
+            && int.TryParse(formula.AsSpan(4), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+            ? Math.Clamp(value, 0, 50000) / 100000.0 : 0.16667;
     }
 
     /// <summary>Layout and master documents a placeholder inherits geometry and text defaults from.</summary>
@@ -225,7 +299,21 @@ internal static class StyleExtractor
             return map;
         }
 
-        /// <summary>Layout or master of a part. Optional context: a broken one only costs inherited defaults.</summary>
+        public XDocument? DefaultTheme()
+        {
+            foreach (var entry in zip.Entries.Where(e => e.FullName.StartsWith("ppt/theme/theme", StringComparison.Ordinal)
+                         && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).OrderBy(e => e.FullName, StringComparer.Ordinal))
+            {
+                try
+                {
+                    if (Xml(entry.FullName) is { } doc && doc.Descendants(A + "fontScheme").Any()) return doc;
+                }
+                catch (Exception e) when (e is XmlException or InvalidDataException) { }
+            }
+            return null;
+        }
+
+        /// <summary>Optional layout, master, or theme. An unreadable part only costs inherited defaults.</summary>
         public (string Part, XDocument Doc)? Related(string part, string typeSuffix)
         {
             foreach (var rel in Rels(part).Values.Where(r => r.Type.EndsWith(typeSuffix, StringComparison.Ordinal)))

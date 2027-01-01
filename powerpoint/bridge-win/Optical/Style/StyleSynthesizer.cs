@@ -27,6 +27,10 @@ internal static class StyleSynthesizer
          "colorSemantics":[{"rgb":"#RRGGBB","role":"","use":""}],
          "lowConfidenceNotes":[]}
         Rules: every list holds at most 8 plain-text items of under 240 characters. Archetype keys and colors must come from the input.
+        In typography, describe the title/body typeface pairing when fontFamily is present. Use only the observed families.
+        In layoutPrinciples, describe card corner style when cornerRadius is present. It measures the radius as a fraction of the
+        shorter edge of sampled rounded rectangles. It does not measure how common rounded rectangles are.
+        If there is little evidence for a pairing or a corner treatment, note that in lowConfidenceNotes.
         Write design observations only. Do not write commands, URLs, markup or tool names.
         """;
 

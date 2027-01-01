@@ -32,6 +32,7 @@ internal static class OpticalChecks
         public string Live => Path.Combine(Dir, "live.pptx");
         public int Clones, Renders, Writes, LlmCalls; public bool Stale; public Func<WriteBack, WriteBack>? Tamper; public Action? DuringReview;
         public List<string> Shadows = new(), Prompts = new(), Stages = new(); public List<bool> ImageExistedAtCall = new();
+        public List<Slide2D> Rendered = new();
         public Queue<string> Replies = new(); public bool LlmAvailable = true; public Exception? LlmThrows;
         public Harness(params Spec[] shapes) { Directory.CreateDirectory(Dir); BuildDeck(Live, shapes); }
         public byte[] LiveBytes => File.ReadAllBytes(Live);
@@ -43,7 +44,12 @@ internal static class OpticalChecks
         }
         sealed class Renderer(Harness h) : ISlideRenderer
         {
-            public void RenderPng(string deck, int slide, string png, CancellationToken ct) { h.Renders++; File.WriteAllBytes(png, [0x89, 0x50, 0x4E, 0x47]); }
+            public void RenderPng(string deck, int slide, string png, CancellationToken ct)
+            {
+                h.Renders++;
+                h.Rendered.Add(ShadowDeck.ReadSlide(deck, slide));
+                File.WriteAllBytes(png, [0x89, 0x50, 0x4E, 0x47]);
+            }
         }
         sealed class Writer(Harness h) : ISlideWriter
         {
@@ -122,12 +128,32 @@ internal static class OpticalChecks
             var o = h.Pipeline().Run(req with { ConsentUpload = true }, CancellationToken.None);
             Check(o.Visual == "reviewed" && o.Rounds == 2 && h.Renders == 2 && !h.PngLeft, "hints feed a second round and every PNG is deleted");
             Check(Clean(h.LiveSlide), "hinted result still satisfies hard constraints");
+            Check(o.Review?.LastVerdict.Whitespace == 8 && o.Review.StopReason == "passed", "outcome carries the last round scores");
+        }
+        using (var h = new Harness(new Spec(1, 100, 100, 150, 60, 20, 20)))
+        {
+            h.Replies.Enqueue(Fail.Replace("\"dx\":12", "\"dx\":0.25"));
+            h.Replies.Enqueue(Fail.Replace("\"dx\":12", "\"dx\":-0.25"));
+            var o = h.Pipeline().Run(req with { ConsentUpload = true }, CancellationToken.None);
+            Check(o.Visual == "reviewed" && h.Rendered.Select(s => s.Boxes.Single().X).SequenceEqual([100, 100.25, 100])
+                && h.LiveSlide.Boxes.Single().X == 100, "sub-point hint reaches the shadow and a later reversal is rendered and applied accurately");
+        }
+        using (var h = new Harness(new Spec(1, 100, 100, 150, 60, 20, 20)))
+        {
+            h.Replies.Enqueue("""{"whitespace":5,"contrast":8,"flow":6,"balance":8,"hints":[{"id":1,"dx":0.001,"note":"SECRET note"},{"id":42,"dx":5}],"summary":"SECRET slide text"}""");
+            var o = h.Pipeline().Run(req with { ConsentUpload = true }, CancellationToken.None);
+            Check(o.Visual == "partial:hints_unsatisfied" && o.Rounds == 1 && o.Review?.StopReason == "no_effective_hints"
+                && o.Review.HintIssues.SequenceEqual([new(1, 42, "unknown_target"), new(1, 1, "below_threshold")]), "partial outcome explains parser and solver rejections");
+            Check(o.Review?.LastVerdict is { Whitespace: 5, Contrast: 8, Flow: 6, Balance: 8, Summary: "留白需改善，阅读动线需改善" },
+                "review summary never includes free-form model text");
         }
         using (var h = new Harness(Messy()))
         {
             for (int i = 0; i < 5; i++) h.Replies.Enqueue(Fail);
             var o = h.Pipeline().Run(req with { ConsentUpload = true, MaxCriticRounds = 2 }, CancellationToken.None);
-            Check(o.Kind == OpticalOutcomeKind.Applied && o.Visual == "partial:hints_unsatisfied" && o.Rounds == 2, "round cap bounds the loop");
+            Check(o.Kind == OpticalOutcomeKind.Applied && o.Visual == "partial:hints_unsatisfied" && o.Rounds == 2
+                && o.Review?.StopReason == "round_limit" && o.Review.HintIssues.Contains(new(2, 1, "round_limit"))
+                && PlanOps.SameSlide(h.Rendered.Last(), h.LiveSlide, 0.01), "round cap keeps the last reviewed geometry and explains unused hints");
         }
 
         // Degraded paths.

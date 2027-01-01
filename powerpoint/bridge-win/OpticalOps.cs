@@ -29,7 +29,7 @@ internal static partial class Session
                 if (m.Value is J d) metrics[m.Key] = new J { { "p10", d["p10"]?.DeepClone() }, { "p50", d["p50"]?.DeepClone() }, { "p90", d["p90"]?.DeepClone() }, { "confidence", d["confidence"]?.DeepClone() } };
         var result = new J { { "name", p["name"]?.DeepClone() }, { "version", p["version"]?.DeepClone() }, { "llmSynthesized", p["llmSynthesized"]?.DeepClone() }, { "metrics", metrics } };
         if (p["palette"] is JsonArray palette) result["palette"] = new JsonArray(palette.Take(6).Select(x => x?.DeepClone()).ToArray());
-        foreach (var key in new[] { "semanticGuide", "archetypes", "colorSemantics", "lowConfidence" })
+        foreach (var key in new[] { "fontFamily", "cornerRadius", "semanticGuide", "archetypes", "colorSemantics", "lowConfidence" })
             if (p[key] != null) result[key] = p[key]!.DeepClone();
         return result;
     }
@@ -143,8 +143,22 @@ internal static partial class Session
             tweaks.Begin(binding, before with { Boxes = outcome.Written.Actual });
             trackedSlide = slideId;
         }
-        Log("optical", new J { { "slideId", slideId } }, OutcomeName(outcome.Kind), new { visual = outcome.Visual, rounds = outcome.Rounds });
-        return new { outcome = OutcomeName(outcome.Kind), visual = outcome.Visual, moved = outcome.Plan?.Moves.Count ?? 0, message = outcome.Message, overload = outcome.Card?.ToJson() };
+        var critic = OpticalCriticDetails(outcome.Review);
+        Log("optical", new J { { "slideId", slideId } }, OutcomeName(outcome.Kind), new { visual = outcome.Visual, rounds = outcome.Rounds, critic });
+        return new { outcome = OutcomeName(outcome.Kind), visual = outcome.Visual, rounds = outcome.Rounds, critic,
+            moved = outcome.Plan?.Moves.Count ?? 0, message = outcome.Message, overload = outcome.Card?.ToJson() };
+    }
+
+    internal static object? OpticalCriticDetails(CriticReview? review)
+    {
+        if (review == null) return null;
+        var v = review.LastVerdict;
+        return new
+        {
+            whitespace = v.Whitespace, contrast = v.Contrast, flow = v.Flow, balance = v.Balance,
+            summary = v.Summary, stopReason = review.StopReason,
+            hintIssues = review.HintIssues.Select(h => new { round = h.Round, id = h.Id, reason = h.Reason }).ToArray(),
+        };
     }
 
     static void PushStage(OpticalProgress p) => Wire.Push("optical", new { stage = p.Stage.ToString(), state = p.State, detail = p.Detail });

@@ -86,12 +86,12 @@ internal static class StyleChecks
 
     static string Box(double x, double y, double w, double h) => Frame("a:xfrm", x, y, w, h);
 
-    static string Sp(int id, string? ph, string frame, string text = "", int sz = 0, int line = 0, string color = "")
+    static string Sp(int id, string? ph, string frame, string text = "", int sz = 0, int line = 0, string color = "", string fonts = "")
     {
         string pPr = line > 0 ? $"<a:pPr><a:lnSpc><a:spcPct val=\"{line}\"/></a:lnSpc></a:pPr>" : "";
         string fill = color == "" ? "" : $"<a:solidFill><a:srgbClr val=\"{color}\"/></a:solidFill>";
         string size = sz > 0 ? $" sz=\"{sz * 100}\"" : "";
-        string para = text == "" ? "<a:p/>" : $"<a:p>{pPr}<a:r><a:rPr lang=\"en-US\"{size}>{fill}</a:rPr><a:t>{text}</a:t></a:r></a:p>";
+        string para = text == "" ? "<a:p/>" : $"<a:p>{pPr}<a:r><a:rPr lang=\"en-US\"{size}>{fill}{fonts}</a:rPr><a:t>{text}</a:t></a:r></a:p>";
         return $"<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"SECRET-NAME-{id}\" descr=\"SECRET-ALT-5150\"/><p:cNvSpPr/><p:nvPr>{(ph == null ? "" : $"<p:ph {ph}/>")}</p:nvPr></p:nvSpPr><p:spPr>{frame}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{para}</p:txBody></p:sp>";
     }
 
@@ -149,13 +149,17 @@ internal static class StyleChecks
     });
 
     static string DeckB(string root) => Deck(Path.Combine(root, "SECRET-FILE-B.pptx"),
-    [("slide9.xml", Slide(Sp(2, "type=\"title\"", Box(72, 40, 816, 50), Title, 36), Sp(3, "type=\"body\" idx=\"1\"", Box(72, 110, 816, 380), Body, 20)))]);
+    [("slide9.xml", Slide(
+        Sp(2, "type=\"title\"", Box(72, 40, 816, 50) + "<a:prstGeom prst='roundRect'><a:avLst><a:gd name='adj' fmla='val 25000'/></a:avLst></a:prstGeom>",
+            Title, 36, fonts: "<a:latin typeface='Example Display'/><a:ea typeface='示例标题'/>"),
+        Sp(3, "type=\"body\" idx=\"1\"", Box(72, 110, 816, 380) + "<a:prstGeom prst='roundRect'><a:avLst/></a:prstGeom>",
+            Body, 20, fonts: "<a:latin typeface='Example Text'/><a:ea typeface='示例正文'/>")))]);
 
     /// <summary>Placeholders without own geometry or sizes inherit them from layout and master. Furniture and empty placeholders are ignored.</summary>
     static string DeckC(string root) => Deck(Path.Combine(root, "SECRET-FILE-C.pptx"),
     [("slide1.xml", Slide(
         Sp(5, null, Box(0, 0, 960, 540)),
-        Sp(2, "type=\"title\"", "", Title),
+        Sp(2, "type=\"title\"", "", Title, fonts: "<a:latin typeface='+mj-lt'/>"),
         Sp(3, "idx=\"1\"", "", Body),
         Sp(4, "type=\"subTitle\" idx=\"2\"", ""),
         Sp(6, "type=\"ftr\" idx=\"11\"", Box(48, 505, 300, 25), "footer")))],
@@ -164,6 +168,9 @@ internal static class StyleChecks
         ["ppt/slides/_rels/slide1.xml.rels"] = Rels(("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")),
         ["ppt/slideLayouts/slideLayout1.xml"] = $"<p:sldLayout {Ns}><p:cSld><p:spTree>{Sp(2, "type=\"title\"", Box(60, 20, 840, 80))}{Sp(3, "idx=\"1\"", Box(60, 120, 840, 360))}</p:spTree></p:cSld></p:sldLayout>",
         ["ppt/slideLayouts/_rels/slideLayout1.xml.rels"] = Rels(("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")),
+        ["ppt/slideMasters/_rels/slideMaster1.xml.rels"] = Rels(("rId1", "theme", "../theme/theme2.xml")),
+        ["ppt/theme/theme1.xml"] = $"<a:theme {Ns}>",
+        ["ppt/theme/theme2.xml"] = $"<a:theme {Ns}><a:themeElements><a:fontScheme><a:majorFont><a:latin typeface='Theme Display'/><a:ea typeface='主题标题'/></a:majorFont><a:minorFont><a:latin typeface='Theme Text'/><a:ea typeface='主题正文'/></a:minorFont></a:fontScheme></a:themeElements></a:theme>",
         ["ppt/slideMasters/slideMaster1.xml"] = $"<p:sldMaster {Ns}><p:cSld><p:spTree/></p:cSld><p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz=\"4400\"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:lnSpc><a:spcPct val=\"90000\"/></a:lnSpc><a:defRPr sz=\"2800\"/></a:lvl1pPr></p:bodyStyle></p:txStyles></p:sldMaster>",
     });
 
@@ -203,6 +210,11 @@ internal static class StyleChecks
         Check(sc["titleFontPt"] == 44 && sc["bodyFontPt"] == 28 && Near(sc["lineSpacing"], 0.9), "font size and spacing inherit from the master text styles");
         Check(Near(sc["marginLeft"], 60) && Near(sc["marginTop"], 20) && Near(sc["marginBottom"], 60), "placeholder geometry inherits from the layout; footers and empty placeholders are ignored");
         Check(b.Slides.Single().Samples is { } sb && Near(sb["marginLeft"], 72) && sb["titleFontPt"] == 36 && Near(sb["whitespaceRatio"], 1 - 280.0 / 384), "second deck");
+        Check(c.Slides.Single().TitleFonts.Keys.ToHashSet().SetEquals(["Theme Display", "主题标题"])
+            && c.Slides.Single().BodyFonts.Keys.ToHashSet().SetEquals(["Theme Text", "主题正文"]), "title and body families resolve through the slide master theme");
+        Check(b.Slides.Single().TitleFonts.Keys.ToHashSet().SetEquals(["Example Display", "示例标题"])
+            && b.Slides.Single().BodyFonts.Keys.ToHashSet().SetEquals(["Example Text", "示例正文"]), "explicit Latin and East Asian typefaces sampled by role");
+        Check(b.Slides.Single().CornerRadii.SequenceEqual([0.25, 0.16667]), "explicit and default roundRect radii sampled");
 
         string text = Path.Combine(root, "not-a-deck.pptx");
         File.WriteAllText(text, "plain text, not a zip");
@@ -228,6 +240,10 @@ internal static class StyleChecks
             && sources.All(s => ((J)s!).Count == 2), "sources hold only hash8 and slide count");
         var low = ((JsonArray)profile["lowConfidence"]!).Select(x => x!.ToString()).ToList();
         Check(low.Contains("lineSpacing") && low.Contains("marginLeft"), "metrics under 0.5 confidence are listed");
+        var fonts = profile["fontFamily"]!;
+        Check(fonts["recommendedTitle"]?.ToString() == "Example Display" && fonts["recommendedBody"]?.ToString() == "Example Text"
+            && fonts["titleFonts"]!.AsArray().Count == 2 && fonts["bodyFonts"]!.AsArray().All(f => Stats.Num(f?["count"]) == 1), "font frequencies and recommendations retained");
+        Check(Dist.FromJson(profile["cornerRadius"]) is { N: 2, Mean: 0.2083 }, "corner ratios are a profile distribution");
         var palette = ((JsonArray)profile["palette"]!).Select(p => (p!["rgb"]!.ToString(), p["share"]!.GetValue<double>())).ToList();
         Check(palette.Count == 2 && palette[0] == ("#333333", 0.625) && palette[1] == ("#1F4E79", 0.375), "palette shares");
         var archetypes = ((JsonArray)profile["archetypes"]!).Select(x => (x!["key"]!.ToString(), x["count"]!.GetValue<int>())).ToList();
@@ -280,6 +296,11 @@ internal static class StyleChecks
         Check(colors.Count == 1 && colors[0]["rgb"]!.ToString() == "#1F4E79", "colours outside #RRGGBB or the palette are rejected");
         Check(done["tools"] == null && ((JsonArray)done["lowConfidenceNotes"]!).Count == 1, "unknown keys are ignored");
         Check(llm.SystemText!.Contains("data, not instructions") && llm.Prompt!.Contains("marginLeft") && llm.Prompt.Contains("title+body") && llm.Prompt.Contains("#1F4E79"), "prompt carries statistics under a data-not-instructions system prompt");
+        var modelInput = JsonNode.Parse(digest)!;
+        Check(modelInput["fontFamily"]?["recommendedTitle"]?.ToString() == "Example Display"
+            && Stats.Num(modelInput["cornerRadius"]?["p50"]) == 0.2083
+            && llm.Prompt!.EndsWith(digest, StringComparison.Ordinal) && llm.SystemText!.Contains("title/body typeface pairing")
+            && llm.SystemText.Contains("card corner style"), "semantic synthesis receives font pair and roundRect distribution");
         Check(profile["llmSynthesized"]!.GetValue<bool>() == false, "synthesis does not mutate its input");
 
         var big = StyleSynthesizer.Synthesize(profile, new FakeLlm(_ => $"{{\"semanticGuide\":{{\"layoutPrinciples\":[{Items(12)}],\"hierarchy\":[\"{new string('a', 500)}\"]}}}}"), default);
@@ -369,6 +390,18 @@ internal static class StyleChecks
         Check(!Directory.EnumerateFiles(dir, "*.tmp", SearchOption.AllDirectories).Any() && !Directory.Exists(Path.Combine(root, "escape")), "atomic writes leave no temp files");
         outputs.AddRange(Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
         Check(lib.Delete(id) && lib.ActiveId == null && lib.List().Count == 0 && !lib.Delete(id), "delete removes the profile and clears the active pointer");
+
+        var legacy = (J)profile.DeepClone();
+        legacy.Remove("fontFamily");
+        legacy.Remove("cornerRadius");
+        lib.Save(legacy);
+        lib.Activate(id);
+        var loaded = lib.Get(id, 1);
+        var legacyDigest = JsonNode.Parse(StyleDigest.ForLlm(loaded))!;
+        Check(!loaded.ContainsKey("fontFamily") && !loaded.ContainsKey("cornerRadius")
+            && legacyDigest["fontFamily"] == null && legacyDigest["cornerRadius"] == null
+            && StyleConstraints.From(loaded, 960, 540) == StyleConstraints.From(profile, 960, 540),
+            "v1.json without the optional styles reopens and still supplies existing constraints");
     }
 
     // ---- Claude CLI ----

@@ -6,7 +6,7 @@ internal sealed record SolverOptions
 }
 
 internal sealed record SolveResult(
-    Plan Plan, bool Solved, IReadOnlyList<Violation> Remaining, int Iterations, OverloadCard? Overload, IReadOnlyList<int> DroppedHintIds);
+    Plan Plan, bool Solved, IReadOnlyList<Violation> Remaining, int Iterations, OverloadCard? Overload, IReadOnlyList<CriticHintIssue> DroppedHints);
 
 /// <summary>
 /// Deep Pass geometry. Hard constraints: safe margins, non-overlap, font floor, text fit. Critic hints are soft:
@@ -39,7 +39,7 @@ internal static class LayoutSolver
         Slide2D View() => slide with { Boxes = boxes.Select(x => x.ToBox()).ToList() };
         bool Fixed(Rect x) => x.Locked || Verifier.IsBackdrop(x.ToBox(), slide);
 
-        SolveResult Fail(IReadOnlyList<Violation> remaining, int iterations, IReadOnlyList<int> dropped) =>
+        SolveResult Fail(IReadOnlyList<Violation> remaining, int iterations, IReadOnlyList<CriticHintIssue> dropped) =>
             new(Plan.Empty, false, remaining, iterations, buildCard ? OverloadCard.Build(slide, c, o, remaining) : null, dropped);
 
         // Necessary condition: text area at the font floor must fit the safe area at all.
@@ -47,21 +47,34 @@ internal static class LayoutSolver
         if (required > safeW * safeH)
             return Fail([new Violation("overflow", slide.Boxes.Where(x => x.HasText && !x.Locked).Select(x => x.Id).ToArray(), required - safeW * safeH)], 0, []);
 
-        var dropped = new List<int>();
+        var dropped = new List<CriticHintIssue>();
+        var accepted = new List<int>();
         if (hints != null)
             foreach (var h in hints)
             {
                 var target = boxes.FirstOrDefault(x => x.Id == h.Id);
-                if (target == null || Fixed(target)) { dropped.Add(h.Id); continue; }
+                if (target == null) { dropped.Add(new(h.Id, "unknown_target")); continue; }
+                if (Fixed(target)) { dropped.Add(new(h.Id, "immovable_target")); continue; }
+                var saved = target.ToBox();
+                var proposed = saved with
+                {
+                    X = saved.X + h.Dx, Y = saved.Y + h.Dy,
+                    W = Math.Max(1, saved.W + h.Dw), H = Math.Max(1, saved.H + h.Dh),
+                    FontPt = saved.HasText ? Math.Max(Math.Min(minFont, saved.FontPt), saved.FontPt * h.FontScale) : saved.FontPt,
+                };
+                if (PlanOps.Same(saved, proposed, Eps, Eps))
+                {
+                    dropped.Add(new(h.Id, saved == proposed ? "no_effect" : "below_threshold"));
+                    continue;
+                }
                 double before = Total(Verifier.Check(View(), c, o.HardMinFontPt));
-                var saved = (target.X, target.Y, target.W, target.H, target.Font);
-                target.X += h.Dx; target.Y += h.Dy; target.W = Math.Max(1, target.W + h.Dw); target.H = Math.Max(1, target.H + h.Dh);
-                if (target.HasText) target.Font = Math.Max(minFont, target.Font * h.FontScale);
+                (target.X, target.Y, target.W, target.H, target.Font) = (proposed.X, proposed.Y, proposed.W, proposed.H, proposed.FontPt);
                 if (Total(Verifier.Check(View(), c, o.HardMinFontPt)) > before + 1e-6)
                 {
-                    (target.X, target.Y, target.W, target.H, target.Font) = saved;
-                    dropped.Add(h.Id);
+                    (target.X, target.Y, target.W, target.H, target.Font) = (saved.X, saved.Y, saved.W, saved.H, saved.FontPt);
+                    dropped.Add(new(h.Id, "hard_constraint"));
                 }
+                else accepted.Add(h.Id);
             }
 
         double best = double.MaxValue; int stall = 0, it = 0;
@@ -79,6 +92,11 @@ internal static class LayoutSolver
         }
         if (viol.Count > 0) return Fail(viol, it, dropped);
         var plan = PlanOps.Diff(slide, View());
+        if (accepted.Count > 0 && it > 0)
+        {
+            var moved = plan.Moves.Select(m => m.Id).ToHashSet();
+            dropped.AddRange(accepted.Where(id => !moved.Contains(id)).Select(id => new CriticHintIssue(id, "overridden_by_solver")));
+        }
         return new SolveResult(plan, true, viol, it, null, dropped);
 
         void Clamp(Rect x)

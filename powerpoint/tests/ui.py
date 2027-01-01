@@ -320,12 +320,17 @@ with sync_playwright() as p:
  page.get_by_text('检测到你手动微调了 1 处').wait_for();bar.get_by_role('button',name='忽略').click()
  assert got('tweak_dismiss',{'id':'t2'}) and bar.is_hidden() and count('tweak_confirm')==1
  # HITL exit 2: structured card with four options, nothing written, follow-up goes through the normal chat path
- offered=[dict(id='condense',label='精简文字',detail='由我缩短文字'),dict(id='split',label='拆分为两页',detail='把内容分到两页'),dict(id='relax_font',label='放宽最小字号',detail='字号不低于 10 pt'),dict(id='cancel',label='取消',detail='保持原样')]
- emit('overload',dict(kind='overload',id='o1',reason='无法同时满足 <i>最小字号</i> 与非重叠',metrics=dict(textChars=420,minFontPt=9),violations=['字号低于 12 pt','对象重叠'],options=offered))
+ offered=[dict(id='condense',label='精简文字',detail={'说明':'<img src=x>'}),dict(id='split',label='拆分为两页',detail=dict(page1=[4,6],page2=[8])),dict(id='relax_font',label='放宽最小字号',detail=dict(suggestedMinFontPt=10)),dict(id='cancel',label='取消',detail='保持原样')]
+ emit('overload',dict(kind='overload',id='o1',reason='无法同时满足 <i>最小字号</i> 与非重叠',metrics=dict(boxes=3,textChars=420,requiredArea=600,availableArea=500,minFontPt=12),violations=[dict(type='overlap',ids=[4,6]),dict(type='margin',ids=[8]),dict(type='overflow',ids=[6]),dict(type='font_too_small',ids=[8])],options=offered))
  over=page.locator('.card[aria-label="页面信息密度过高"]').first;over.wait_for()
  assert over.locator('.opts button').evaluate_all('els=>els.map(x=>x.querySelector("strong").textContent)')==['精简文字','拆分为两页','放宽最小字号','取消']
  text=over.inner_text()
- assert '原稿未改动' in text and 'textChars：420' in text and '字号低于 12 pt' in text and '<i>最小字号</i>' in text and over.locator('i').count()==0
+ assert '[object Object]' not in text
+ for summary in ['原稿未改动','对象数：3','字数：420','所需面积：600','可用面积：500','最小字号：12',
+                 '第 1 页保留 2 项，第 2 页放入 1 项','建议字号下限 10 pt','对象重叠（对象 #4、#6）',
+                 '超出安全边距（对象 #8）','内容溢出（对象 #6）','字号低于下限（对象 #8）','保持原样']:
+    assert summary in text, summary
+ assert '<i>最小字号</i>' in text and '<img src=x>' in text and over.locator('i,img').count()==0
  shot('overload')
  page.evaluate("resolution={action:'split',message:'将拆成两页，原文保持不变。',followUpPrompt:'把第 2 页拆成两页，保留全部文字。'}")
  choose('readonly');chats=count('chat')

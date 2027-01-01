@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using J = System.Text.Json.Nodes.JsonObject;
 
 /// <summary>Turns extracted deck features into a Style Profile (schema v1). Holds statistics only, no deck content.</summary>
@@ -7,6 +8,10 @@ internal static class StyleModeler
     public static readonly string[] MetricNames =
         ["marginLeft", "marginRight", "marginTop", "marginBottom", "titleFontPt", "bodyFontPt", "lineSpacing", "whitespaceRatio", "objectGap"];
     const int PaletteSize = 12, GridItems = 4;
+    internal const int MaxFontFamilies = 12;
+    static readonly Regex FamilyName = new(@"^[\p{L}\p{N}][\p{L}\p{M}\p{N} _().-]{0,79}$", RegexOptions.CultureInvariant);
+
+    internal static string? FontName(string? family) => family != null && FamilyName.IsMatch(family) ? family : null;
 
     public static J Build(IReadOnlyList<DeckFeatures> decks, string? name = null)
     {
@@ -28,6 +33,8 @@ internal static class StyleModeler
             ["createdUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
             ["sources"] = new JsonArray(decks.Select(d => (JsonNode)new J { ["hash8"] = d.Hash8, ["slides"] = d.Slides.Count }).ToArray()),
             ["metrics"] = metrics,
+            ["fontFamily"] = FontFamilies(slides),
+            ["cornerRadius"] = Stats.Json(Stats.Of(slides.SelectMany(s => s.CornerRadii).ToList())),
             ["palette"] = new JsonArray(colors.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).Take(PaletteSize)
                 .Select(kv => (JsonNode)new J { ["rgb"] = kv.Key, ["share"] = Stats.R(kv.Value / colorTotal) }).ToArray()),
             ["archetypes"] = Archetypes(slides),
@@ -36,6 +43,23 @@ internal static class StyleModeler
             ["colorSemantics"] = new JsonArray(),
             ["lowConfidence"] = LowConfidence(metrics),
             ["tweaks"] = new J { ["count"] = 0 },
+        };
+    }
+
+    static J FontFamilies(List<SlideFeatures> slides)
+    {
+        JsonArray Rank(IEnumerable<KeyValuePair<string, int>> counts) => new(counts.GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Family: g.Key, Count: g.Sum(kv => (long)kv.Value)))
+            .OrderByDescending(f => f.Count).ThenBy(f => f.Family, StringComparer.OrdinalIgnoreCase).Take(MaxFontFamilies)
+            .Select(f => (JsonNode)new J { ["family"] = f.Family, ["count"] = f.Count }).ToArray());
+        var titles = Rank(slides.SelectMany(s => s.TitleFonts));
+        var bodies = Rank(slides.SelectMany(s => s.BodyFonts));
+        return new J
+        {
+            ["titleFonts"] = titles,
+            ["bodyFonts"] = bodies,
+            ["recommendedTitle"] = titles.FirstOrDefault()?["family"]?.DeepClone(),
+            ["recommendedBody"] = bodies.FirstOrDefault()?["family"]?.DeepClone(),
         };
     }
 

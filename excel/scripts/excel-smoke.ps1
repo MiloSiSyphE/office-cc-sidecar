@@ -166,6 +166,7 @@ function Test-ReportBatches {
         Release-ExcelObject $rates
     }
     [void]$excel.Calculate()
+    $null = Invoke-ExcelTool 'worksheet_view' @{sheet='Report';action='goto';cell='G50'}
     $plot = Invoke-ExcelTool 'create_chart' @{
         source_sheet='Report';source_range='A50:E52';dest_sheet='Report';dest_range='G50:Q69'
         chart_name='NetChart';title='Net';chart_type='line';series_names=@('Net')
@@ -321,7 +322,7 @@ function Wait-ExcelObject([string]$Kind,[string]$Name) {
 $reportSheet = $objects = $frame = $null
 $script:requestId = 0
 $excel = $books = $book = $sheets = $sheet = $mcp = $watch = $null
-$sample = $first = $amount = $font = $interior = $names = $defined = $hidden = $null
+$sample = $first = $amount = $font = $interior = $names = $defined = $null
 $owned = $false
 $owner = $null
 $targetFile = [IO.Path]::GetTempFileName()
@@ -432,6 +433,7 @@ try {
     Assert-Smoke ($raw.tables[0].name -eq 'SmokeTable' -and $report.pivots[0].name -eq 'SmokePivot' -and
         $structure.names.name -contains 'SmokeSales') 'Missing table, pivot or named range in structure'
     Assert-Smoke ($report.dependencies.from -contains 'Raw') 'Missing cross-sheet dependency Raw -> Report'
+    $null = Invoke-ExcelTool 'worksheet_view' @{sheet='Report';action='goto';cell='F2'}
     $chart = Invoke-ExcelTool 'create_chart' @{
         source_sheet = 'Raw'; source_range = 'A1:B3'; dest_sheet = 'Report'; dest_range = 'F2:O20'
         chart_name = 'SalesChart'; title = 'Sales'; chart_type = 'column'
@@ -494,8 +496,7 @@ try {
         . (Join-Path $PSScriptRoot 'reference-checks.ps1')
         Test-MixedReferences
     }
-    $hidden = $sheet.Range('C:C')
-    $hidden.Hidden = $true
+    Set-SmokeHiddenSpan $sheet 'C:C' $true
     $null = Invoke-ExcelTool 'write_range' @{
         sheet = 'Raw'; start_cell = 'E1'; values = @(@('=2+2'), @('=3+3'), @('=4+4')); is_formula = $true
     }
@@ -537,7 +538,7 @@ End Function
     if ($script:bindingHost) {
         try { Stop-BindingProcess $script:bindingHost.process } catch { $cleanupErrors.Add($_.Exception.Message) }
     }
-    foreach ($obj in @($frame,$objects,$reportSheet,$hidden,$defined,$names,$interior,$font,$amount,$sample,$first,$sheet,$sheets)) {
+    foreach ($obj in @($frame,$objects,$reportSheet,$defined,$names,$interior,$font,$amount,$sample,$first,$sheet,$sheets)) {
         try { Release-ExcelObject $obj } catch { $cleanupErrors.Add($_.Exception.Message) }
     }
     if ($null -ne $book) {

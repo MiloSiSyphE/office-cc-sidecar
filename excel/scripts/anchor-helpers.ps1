@@ -1,5 +1,27 @@
 ﻿# Shared by the Windows integration tests. Keep the binding's stdin open for
 # as long as any of its clients can reach Excel.
+function Set-SmokeHiddenSpan($Tab,[string]$Address,[bool]$Hidden) {
+    if ($Address -match '^([1-9]\d*):([1-9]\d*)$') {
+        $cells="A$($Matches[1]):A$($Matches[2])"
+        $axis='EntireRow'
+    } elseif ($Address -match '^([A-Z]+):([A-Z]+)$') {
+        $cells="$($Matches[1])1:$($Matches[2])1"
+        $axis='EntireColumn'
+    } else { throw 'Expected a whole row or column span.' }
+    $range=$span=$null
+    try {
+        $range=$Tab.Range($cells)
+        $span=$range.$axis
+        $flags=[Reflection.BindingFlags]'SetProperty, Public, Instance'
+        $null=$span.GetType().InvokeMember('Hidden',$flags,$null,$span,[object[]]@($Hidden))
+    } finally {
+        foreach ($item in @($span,$range)) {
+            if ($null -ne $item -and [Runtime.InteropServices.Marshal]::IsComObject($item)) {
+                [void][Runtime.InteropServices.Marshal]::ReleaseComObject($item)
+            }
+        }
+    }
+}
 function Start-BindingProcess([string]$Exe,[string]$Arguments,[string]$BindingId='',[string]$Pin='') {
     $info=[Diagnostics.ProcessStartInfo]::new($Exe,$Arguments)
     $info.UseShellExecute=$false
