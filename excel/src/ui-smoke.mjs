@@ -654,7 +654,6 @@ try {
   await button('导入工作簿').click()
   assert.equal((await calls('import_excel'))[2].path,null)
   assert.deepEqual((await calls('chat_start')).map(c=>c.bindingId),['a'.repeat(32),'b'.repeat(32)])
-  assert.equal((await calls('pty_start')).length,0)
   await screenshot('chat-home')
   await button('VBA 宏').click()
   await page.getByText('运行指定宏').waitFor()

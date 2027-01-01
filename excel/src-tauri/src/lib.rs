@@ -21,7 +21,6 @@ use serde::Serialize;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use tauri::{ipc::Channel, AppHandle, Emitter, Manager, State, WebviewWindow};
-use tauri_plugin_pty::Terminal;
 use window_dock::Dock;
 
 #[derive(Clone, Serialize, Default)]
@@ -622,7 +621,7 @@ async fn chat_start(
     let allow = book.session.is_none() && book.copy_access;
     record("chat.start", json!({"bindingId":binding_id}));
     host.access(|s| {
-        let paths = s.launch.channel(book)?;
+        let (paths, relay) = s.launch.hosted_channel(book)?;
         let cmd = s.launch.chat_command(None, &paths.config)?;
         *host.turns.lock().map_err(|e| e.to_string())? = paths.turns;
         let app = host.events.app.clone();
@@ -644,7 +643,7 @@ async fn chat_start(
                 report_mode(&app, &packet["permissionStatus"]);
                 output.send(packet).is_ok()
             },
-            bridge_manager::process_guard,
+            bridge_manager::session_guard(relay),
         )
     })
     .inspect(|id| {
@@ -768,7 +767,6 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(Chats::default())
         .manage(import::Imports::default())
-        .plugin(tauri_plugin_pty::init())
         .setup(|app| {
             let main = app
                 .get_webview_window("main")
@@ -862,7 +860,6 @@ pub fn run() {
                 .binding = None;
             app.state::<import::Imports>().clear_retry();
             app.state::<Chats>().current().close();
-            app.state::<Terminal>().close();
             drop(services);
         }
     });

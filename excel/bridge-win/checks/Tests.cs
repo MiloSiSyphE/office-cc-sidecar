@@ -30,6 +30,7 @@ internal static class AlgoTests
         AdvancedChecks.Run();
         DashboardChecks.Run();
         DeliveryChecks.Run();
+        HostChecks.Run();
         Check(ChartHit.Decode(3,2,7)==new ChartHit(2,7),"chart hit point");
         Check(ChartHit.Decode(0,1,0)==new ChartHit(1,0),"series label");
         Check(ChartHit.Decode(1,1,2)==null,"axis ignored");

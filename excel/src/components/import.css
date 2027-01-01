@@ -60,7 +60,6 @@
 .finding span:last-child {color:#876247}
 .report-ask {margin-top:12px;background:#eef3ff;color:#27479f;width:100%}
 .report-ask:enabled:hover {background:#e0e9ff}
-.terminal-report {padding-inline:12px;overflow:auto;max-height:35vh}
 @media(max-width:450px){
   .toolbar .tool.split {padding-inline:6px}
   .toolbar .dock-toggle span {display:none}
