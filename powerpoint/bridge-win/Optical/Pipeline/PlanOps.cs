@@ -34,12 +34,15 @@ internal static class PlanOps
         && Math.Abs(a.FontPt - b.FontPt) <= fontTol;
 
     /// <summary>Same shape ids and geometry, and the same amount of text in each.</summary>
-    public static bool SameSlide(Slide2D a, Slide2D b, double tol = Tol)
+    public static bool IsTextBreak(char ch) => ch is '\r' or '\n' or '\v';
+    public static int CountText(string text) => text.Count(ch => !IsTextBreak(ch));
+
+    public static bool SameSlide(Slide2D a, Slide2D b, double tol = Tol, bool compareFonts = true)
     {
-        if (a.Boxes.Count != b.Boxes.Count) return false;
+        if (a.Boxes.Count != b.Boxes.Count || Math.Abs(a.Width - b.Width) > tol || Math.Abs(a.Height - b.Height) > tol) return false;
         var other = b.Boxes.ToDictionary(x => x.Id);
         foreach (var x in a.Boxes)
-            if (!other.TryGetValue(x.Id, out var y) || !Same(x, y, tol) || x.TextChars != y.TextChars) return false;
+            if (!other.TryGetValue(x.Id, out var y) || !Same(compareFonts ? x : x with { FontPt = y.FontPt }, y, tol) || x.TextChars != y.TextChars || (compareFonts && x.MixedFonts != y.MixedFonts)) return false;
         return true;
     }
 

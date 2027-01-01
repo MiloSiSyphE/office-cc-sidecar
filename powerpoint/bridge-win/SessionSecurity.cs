@@ -5,7 +5,7 @@ using J = System.Text.Json.Nodes.JsonObject;
 
 internal static partial class Session
 {
-    static readonly PermissionGate gate = new(Mcp.Ops.ToDictionary(k => k.Key, v => v.Value.write), () => Office.BindingId, () => Office.Original, Audit);
+    static readonly PermissionGate gate = new(Mcp.Ops.ToDictionary(k => k.Key, v => v.Value.write), () => Office.BindingLost ? null : Office.BindingId, () => Office.Original, Audit);
 
     internal static string ModeName(PermissionMode m) => m switch { PermissionMode.ReadOnly => "readonly", PermissionMode.FullTools => "full_tools", _ => "controlled" };
 
@@ -18,7 +18,15 @@ internal static partial class Session
     /// <summary>Wipes copy-allow after a document switch, loss, rewind or original. Called from the poll loop.</summary>
     internal static void SyncPermission()
     {
-        if (gate.SyncBinding()) Wire.Push("permission_state", new { copyAllow = false, reason = "文稿已切换或失效，副本放行已清除。" });
+        if (gate.SyncBinding(out var withdrawn)) Wire.Push("permission_state", new { copyAllow = false, reason = "文稿已切换或失效，副本放行已清除。" });
+        foreach (var id in withdrawn) Wire.Push("permission_cancel", new { id });
+    }
+
+    internal static void ContinueOnRevision(string previous, string successor)
+    {
+        if (turn == null || turnBinding != previous || !gate.ContinueRevision(previous, successor, out var withdrawn)) return;
+        turnBinding = successor;
+        foreach (var id in withdrawn) Wire.Push("permission_cancel", new { id });
     }
 
     /// <summary>Ops that must work while a turn is running (the card answers arrive mid-turn).</summary>

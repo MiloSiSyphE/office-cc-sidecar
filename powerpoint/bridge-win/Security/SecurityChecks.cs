@@ -107,6 +107,29 @@ internal static class SecurityChecks
         cp.Binding = null;
         Check(!cp.Gate.Authorize(Read, new J(), false).Allowed || cp.Gate.Authorize(Read, new J(), false).Allowed == false, "no binding: nothing runs");
 
+        var revision = NewRig(PermissionMode.Controlled);
+        Check(revision.Gate.Decide(revision.Gate.Evaluate(Edit, args).PendingId!, "copy_allow").Allowed, "revision copy allow granted");
+        var approved = revision.Gate.Evaluate(Delete, delArgs);
+        Check(revision.Gate.Decide(approved.PendingId!, "allow_once").Allowed, "one-shot approval bound to previous canvas");
+        var revisionPending = revision.Gate.Evaluate(Delete, delArgs).PendingId!;
+        var waiter = revision.Gate.Wait(revisionPending);
+        revision.Binding = "verified-successor";
+        Check(!revision.Gate.Authorize(Read, new J(), false).Allowed, "replacement is stale until host verifies continuation");
+        Check(!revision.Gate.ContinueRevision("other", revision.Binding, out _), "wrong predecessor cannot migrate approvals");
+        revision.Original = true;
+        Check(!revision.Gate.ContinueRevision("b1", revision.Binding, out _), "original cannot inherit permissions");
+        revision.Original = false;
+        Check(revision.Gate.ContinueRevision("b1", revision.Binding, out var revisionWithdrawals) && revisionWithdrawals.SequenceEqual([revisionPending]) && waiter.IsCanceled,
+            "only verified successor advances the live turn and withdraws old cards");
+        Check(revision.Gate.Authorize(Read, new J(), false).Allowed && revision.Gate.Authorize(Edit, args, true).Allowed,
+            "same-turn reads and regular copy-allowed writes continue");
+        Check(!revision.Gate.Authorize(Delete, delArgs, true).Allowed, "one-shot high-risk approvals never migrate");
+        revision.Binding = "rewind";
+        Check(revision.Gate.Evaluate(Read, new J()).Verdict == Verdict.Deny && !revision.Gate.Authorize(Edit, args, true).Allowed &&
+            revision.Gate.SyncBinding() && !revision.Gate.CopyAllow, "rewind and other external replacements stop the turn and revoke copy allow");
+        revision.Gate.EndTurn();
+        Check(!revision.Gate.ContinueRevision("verified-successor", "rewind", out _), "ended turn cannot advance");
+
         // ---- original is never writable ----
         var og = NewRig(PermissionMode.Controlled);
         og.Original = true;

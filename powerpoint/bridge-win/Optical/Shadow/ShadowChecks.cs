@@ -48,13 +48,13 @@ internal static class ShadowChecks
         Expect(body.FontPt == 20, "font falls back to defRPr when runs carry no sz");
         var text = Box(s1, 4);
         Expect(text.Kind == "text" && Near(text, 72, 36, 288, 72) && !text.Locked, "own xfrm wins and a text box stays editable");
-        Expect(text.FontPt == 24 && text.TextChars == "SENTINEL text tail".Length, "text chars sum every a:t");
+        Expect(text.FontPt == 24 && text.TextChars == PlanOps.CountText("SENTINEL text\v \r\ntail"), "multiline text length matches COM without paragraph and soft breaks");
         var number = Box(s1, 12);
         Expect(Near(number, 516, 378, 168, 21.6), "placeholder missing from the layout inherits from the master by type");
         var picture = Box(s1, 5);
         Expect(picture.Kind == "picture" && Near(picture, 0, 0, 100, 50) && picture.FontPt == 0, "picture kind and no font");
         Expect(Box(s1, 6).Kind == "chart" && Near(Box(s1, 6), 200, 100, 400, 200), "graphicFrame with a chart reads p:xfrm");
-        Expect(Box(s1, 7).Kind == "table" && Box(s1, 7).FontPt == 14, "graphicFrame with a table");
+        Expect(Box(s1, 7).Kind == "table" && Box(s1, 7).TextChars == 0, "table text remains in native cells outside top-level text metrics");
         Expect(Box(s1, 13).Kind == "shape" && Box(s1, 13).FontPt == 0, "shape without text body");
         Expect(Box(s1, 8).Locked && Box(s1, 10).Locked, "groups and rotated shapes are locked");
         Expect(s1.Boxes.Count(b => b.Locked) == 2, "nothing else is locked");
@@ -174,7 +174,7 @@ internal static class ShadowChecks
             Sp(2, "<p:ph type='title'/>", "", Para(Run("SENTINEL title", "<a:rPr lang='en-US' sz='4000'/>")))
             + Sp(3, "<p:ph type='body' idx='1'/>", "", "<a:lstStyle><a:lvl1pPr><a:defRPr sz='2000'/></a:lvl1pPr></a:lstStyle>" + Para(Run("SENTINEL body")))
             + Sp(4, "", Xfrm(914400, 457200, 3657600, 914400) + "<a:prstGeom prst='rect'><a:avLst/></a:prstGeom><a:extLst><a:ext uri='urn:shadow:ext'><sd:mark xmlns:sd='urn:shadow' val='keep'/></a:ext></a:extLst>",
-                Para(Run("SENTINEL text", "<a:rPr lang='en-US' sz='2400'/>") + Run(" ") + Run("tail", "<a:rPr lang='en-US'/>")))
+                Para(Run("SENTINEL text", "<a:rPr lang='en-US' sz='2400'/>") + "<a:br/>" + Run(" ")) + Para(Run("tail", "<a:rPr lang='en-US' sz='1100'/>")))
             + $"<p:pic><p:nvPicPr><p:cNvPr id='5' name='Pic'/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed='rId3'/></p:blipFill><p:spPr>{Xfrm(0, 0, 1270000, 635000)}</p:spPr></p:pic>"
             + Frame(6, Xfrm(2540000, 1270000, 5080000, 2540000, "p:"), "<a:graphicData uri='http://schemas.openxmlformats.org/drawingml/2006/chart'><c:chart xmlns:c='http://schemas.openxmlformats.org/drawingml/2006/chart' r:id='rId4'/></a:graphicData>")
             + Frame(7, Xfrm(0, 3810000, 3810000, 635000, "p:"), "<a:graphicData uri='http://schemas.openxmlformats.org/drawingml/2006/table'><a:tbl><a:tblGrid/><a:tr h='370840'><a:tc><a:txBody><a:bodyPr/>" + Para(Run("cell", "<a:rPr sz='1400'/>")) + "</a:txBody></a:tc></a:tr></a:tbl></a:graphicData>")

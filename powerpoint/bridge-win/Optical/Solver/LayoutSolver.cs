@@ -22,14 +22,15 @@ internal static class LayoutSolver
     {
         public int Id = b.Id; public string Kind = b.Kind; public double X = b.X, Y = b.Y, W = b.W, H = b.H, Font = b.FontPt;
         public int Chars = b.TextChars; public bool Locked = b.Locked;
+        public bool MixedFonts = b.MixedFonts;
         public bool HasText => Font > 0 && Chars > 0;
-        public ShapeBox ToBox() => new(Id, Kind, X, Y, W, H, Font, Chars, Locked);
+        public ShapeBox ToBox() => new(Id, Kind, X, Y, W, H, Font, Chars, Locked, MixedFonts);
     }
 
     public static SolveResult Solve(Slide2D slide, Constraints c, SolverOptions o, IReadOnlyList<CriticHint>? hints = null) =>
         Core(slide, c, o, hints, buildCard: true);
 
-    internal static SolveResult Core(Slide2D slide, Constraints c, SolverOptions o, IReadOnlyList<CriticHint>? hints, bool buildCard)
+    internal static SolveResult Core(Slide2D slide, Constraints c, SolverOptions o, IReadOnlyList<CriticHint>? hints, bool buildCard, Slide2D? alignmentBaseline = null)
     {
         double minFont = Math.Max(c.MinFontPt, o.HardMinFontPt);
         c = c with { MinFontPt = minFont };
@@ -38,6 +39,11 @@ internal static class LayoutSolver
         var boxes = slide.Boxes.Select(x => new Rect(x)).ToList();
         Slide2D View() => slide with { Boxes = boxes.Select(x => x.ToBox()).ToList() };
         bool Fixed(Rect x) => x.Locked || Verifier.IsBackdrop(x.ToBox(), slide);
+
+        var guides = AlignmentGuides(alignmentBaseline ?? slide).ToLookup(g => g.Shape);
+        var byId = boxes.ToDictionary(x => x.Id);
+        double AlignmentLoss(ShapeBox candidate) => guides[candidate.Id].Sum(g =>
+            Math.Max(0, Math.Abs(Edge(candidate, g.Row, g.Edge) - Edge(byId[g.Peer].ToBox(), g.Row, g.Edge)) - g.Offset - Eps));
 
         SolveResult Fail(IReadOnlyList<Violation> remaining, int iterations, IReadOnlyList<CriticHintIssue> dropped) =>
             new(Plan.Empty, false, remaining, iterations, buildCard ? OverloadCard.Build(slide, c, o, remaining) : null, dropped);
@@ -60,11 +66,18 @@ internal static class LayoutSolver
                 {
                     X = saved.X + h.Dx, Y = saved.Y + h.Dy,
                     W = Math.Max(1, saved.W + h.Dw), H = Math.Max(1, saved.H + h.Dh),
-                    FontPt = saved.HasText ? Math.Max(Math.Min(minFont, saved.FontPt), saved.FontPt * h.FontScale) : saved.FontPt,
+                    FontPt = saved.HasText && !saved.MixedFonts
+                        ? Math.Clamp(saved.FontPt * h.FontScale, Math.Min(minFont, saved.FontPt), saved.FontPt)
+                        : saved.FontPt,
                 };
                 if (PlanOps.Same(saved, proposed, Eps, Eps))
                 {
                     dropped.Add(new(h.Id, saved == proposed ? "no_effect" : "below_threshold"));
+                    continue;
+                }
+                if (AlignmentLoss(proposed) > AlignmentLoss(saved) + Eps)
+                {
+                    dropped.Add(new(h.Id, "alignment"));
                     continue;
                 }
                 double before = Total(Verifier.Check(View(), c, o.HardMinFontPt));
@@ -112,7 +125,7 @@ internal static class LayoutSolver
                 double need = Verifier.NeededHeight(x.Chars, x.Font, x.W, c.LineSpacing);
                 if (need <= x.H + Eps) return;
                 if (need <= safeH + Eps) { x.H = need; x.Y = Math.Max(t, Math.Min(x.Y, b - x.H)); return; }
-                if (x.Font > minFont + Eps) { x.Font = Math.Max(minFont, x.Font * 0.92); continue; }
+                if (!x.MixedFonts && x.Font > minFont + Eps) { x.Font = Math.Max(minFont, x.Font * 0.92); continue; }
                 if (x.W < safeW - Eps) { x.W = safeW; x.X = l; continue; }
                 return;
             }
@@ -120,7 +133,7 @@ internal static class LayoutSolver
 
         bool Shrink(Rect x)
         {
-            if (Fixed(x) || !x.HasText || x.Font <= minFont + Eps) return false;
+            if (Fixed(x) || !x.HasText || x.MixedFonts || x.Font <= minFont + Eps) return false;
             x.Font = Math.Max(minFont, x.Font * 0.92);
             x.H = Math.Min(x.H, Verifier.NeededHeight(x.Chars, x.Font, x.W, c.LineSpacing)); // free the space the smaller font no longer needs
             return true;
@@ -140,29 +153,65 @@ internal static class LayoutSolver
                     Rect mover = qLater ? q : p, other = qLater ? p : q;
                     if (Fixed(mover)) (mover, other) = (other, mover);
                     if (Fixed(mover)) continue;
-                    var shifts = new (double dx, double dy)[]
-                    {
-                        (other.X + other.W + c.MinGap - mover.X, 0), (-(mover.X + mover.W - (other.X - c.MinGap)), 0),
-                        (0, other.Y + other.H + c.MinGap - mover.Y), (0, -(mover.Y + mover.H - (other.Y - c.MinGap))),
-                    };
-                    (double dx, double dy)? pick = null; double bestShift = double.MaxValue;
-                    foreach (var s in shifts)
-                    {
-                        double nx = mover.X + s.dx, ny = mover.Y + s.dy;
-                        if (nx < l - Eps || ny < t - Eps || nx + mover.W > r + Eps || ny + mover.H > b + Eps) continue;
-                        double size = Math.Abs(s.dx) + Math.Abs(s.dy);
-                        if (size < bestShift) { bestShift = size; pick = s; }
-                    }
-                    if (pick is { } m) { mover.X += m.dx; mover.Y += m.dy; }
-                    else if (!Shrink(mover) && !Shrink(other)) { /* nothing left to try: the stall counter will trip the breaker */ }
+                    var pick = Shifts(mover, other).Concat(Fixed(other) ? [] : Shifts(other, mover))
+                        .OrderBy(move => move.Overlap).ThenBy(move => move.Alignment)
+                        .ThenBy(move => move.Distance).FirstOrDefault();
+                    if (pick.Target is { } target) { target.X = pick.X; target.Y = pick.Y; }
+                    else if (!Shrink(mover)) Shrink(other);
                 }
         }
 
+        IEnumerable<(Rect Target, double X, double Y, double Overlap, double Alignment, double Distance)> Shifts(Rect mover, Rect other)
+        {
+            var original = mover.ToBox();
+            var shifts = new (double X, double Y)[]
+            {
+                (other.X + other.W + c.MinGap, mover.Y), (other.X - c.MinGap - mover.W, mover.Y),
+                (mover.X, other.Y + other.H + c.MinGap), (mover.X, other.Y - c.MinGap - mover.H),
+            };
+            double before = Overlap(original);
+            foreach (var (x, y) in shifts)
+            {
+                if (x < l - Eps || y < t - Eps || x + mover.W > r + Eps || y + mover.H > b + Eps) continue;
+                var candidate = original with { X = x, Y = y };
+                double overlap = Overlap(candidate) - before;
+                if (overlap >= -Eps) continue;
+                yield return (mover, x, y, overlap, AlignmentLoss(candidate), Math.Abs(x - mover.X) + Math.Abs(y - mover.Y));
+            }
+        }
+
+        double Overlap(ShapeBox candidate) => boxes.Select(x => x.ToBox())
+            .Where(x => x.Id != candidate.Id && !Verifier.IsBackdrop(x, slide) &&
+                !Verifier.Contains(x, candidate) && !Verifier.Contains(candidate, x))
+            .Sum(x => Math.Max(0, -Verifier.Separation(x, candidate)));
+
         static double Total(IReadOnlyList<Violation> v) => v.Sum(x => x.Magnitude);
+    }
+
+    static double Edge(ShapeBox b, bool row, int edge) => row ? b.Y + b.H * edge / 2 : b.X + b.W * edge / 2;
+
+    static IEnumerable<(int Shape, int Peer, bool Row, int Edge, double Offset)> AlignmentGuides(Slide2D slide)
+    {
+        var boxes = slide.Boxes.Where(x => !Verifier.IsBackdrop(x, slide)).ToArray();
+        for (int i = 0; i < boxes.Length; i++)
+            for (int j = i + 1; j < boxes.Length; j++)
+            {
+                var a = boxes[i]; var b = boxes[j];
+                double dx = Math.Max(a.X - b.Right, b.X - a.Right);
+                double dy = Math.Max(a.Y - b.Bottom, b.Y - a.Bottom);
+                bool row = dx >= 0 && dx <= 96 && dy < 0;
+                bool column = dy >= 0 && dy <= 96 && dx < 0;
+                if (!row && !column) continue;
+                var guide = Enumerable.Range(0, 3).Select(edge => (edge, offset: Math.Abs(Edge(a, row, edge) - Edge(b, row, edge))))
+                    .MinBy(g => g.offset);
+                if (guide.offset > 15) continue;
+                yield return (a.Id, b.Id, row, guide.edge, guide.offset);
+                yield return (b.Id, a.Id, row, guide.edge, guide.offset);
+            }
     }
 
     /// <summary>Text area at each box's font floor (area, not height, so side-by-side layouts are not penalised).</summary>
     internal static double RequiredArea(Slide2D s, Constraints c) =>
         s.Boxes.Where(x => x.HasText && !Verifier.Immovable(x, s))
-            .Sum(x => { double f = Math.Min(x.FontPt, c.MinFontPt); return x.TextChars * 0.6 * f * f * c.LineSpacing; });
+            .Sum(x => { double f = x.MixedFonts ? x.FontPt : Math.Min(x.FontPt, c.MinFontPt); return x.TextChars * 0.6 * f * f * c.LineSpacing; });
 }

@@ -56,6 +56,51 @@ internal static class SolverChecks
         GridSnap.Snap(many, limits);
         Check(clock.ElapsedMilliseconds < 500, "300 shapes snap quickly");
 
+        var messyCards = new Slide2D(960, 540, [
+            new ShapeBox(1, "title", 52, 36, 640, 42, 18, 22),
+            new ShapeBox(2, "text", 55, 109, 200, 50, 14, 26),
+            new ShapeBox(3, "text", 288, 124, 200, 50, 14, 24),
+            new ShapeBox(4, "text", 515, 113, 200, 50, 14, 18),
+            new ShapeBox(5, "text", 57, 483, 640, 22, 11, 35)]);
+        HashSet<int> kpis = [2, 3, 4];
+        var cardPlan = GridSnap.Snap(messyCards, fine, kpis);
+        var cardRows = PlanOps.Apply(messyCards, cardPlan);
+        Check(cardPlan.Moves.Count > 0 && cardRows.Boxes.Where(x => kpis.Contains(x.Id)).Select(x => x.Y).Distinct().Count() == 1,
+            "three business cards with 4 to 15 pt offsets share one row");
+        Check(cardRows.Boxes.Zip(messyCards.Boxes).All(p => kpis.Contains(p.First.Id)
+            ? (p.First with { X = p.Second.X, Y = p.Second.Y }) == p.Second : p.First == p.Second), "snap only moves selected card positions");
+        Check(Verifier.Check(cardRows, fine, 10).Count == 0 && GridSnap.Snap(cardRows, fine, kpis).Moves.Count == 0,
+            $"successful KPI snap is safe and strictly idempotent: {string.Join(",", cardPlan.Moves)}; {string.Join(",", Verifier.Check(cardRows, fine, 10))}; {string.Join(",", GridSnap.Snap(cardRows, fine, kpis).Moves)}");
+
+        var business = new Slide2D(960, 540, [
+            new ShapeBox(1, "title", 52, 36, 825, 31, 18, 32),
+            new ShapeBox(2, "body", 52, 71, 825, 26, 12, 80),
+            new ShapeBox(3, "text", 52, 111, 250, 62, 14, 65),
+            new ShapeBox(4, "text", 320, 108, 250, 62, 13, 74),
+            new ShapeBox(5, "text", 588, 111, 250, 62, 13, 72),
+            new ShapeBox(6, "chart", 52, 190, 520, 269),
+            new ShapeBox(7, "text", 590, 186, 260, 75, 12, 105),
+            new ShapeBox(8, "text", 590, 252, 260, 94, 12, 109),
+            new ShapeBox(9, "text", 52, 480, 798, 26, 11, 105)]);
+        var commercial = StyleConstraints.From(new JsonObject(), 960, 540);
+        var deep = LayoutSolver.Solve(business, commercial, new SolverOptions());
+        var afterBusiness = PlanOps.Apply(business, deep.Plan);
+        Check(deep.Solved && Verifier.Check(afterBusiness, commercial, 10).Count == 0 &&
+            afterBusiness.Boxes.Zip(business.Boxes).All(pair => pair.First.FontPt <= pair.Second.FontPt),
+            "nine-object business slide with chart, KPI row, stacked callouts and 11 pt footer fits without enlarging text");
+        Check(afterBusiness.Boxes.Skip(2).Take(3).Select(x => x.Y).SequenceEqual([111, 108, 111]) &&
+            afterBusiness.Boxes[6].X == afterBusiness.Boxes[7].X, "overlap repair preserves the KPI row and the callout column");
+        var reviewed = LayoutSolver.Solve(afterBusiness, commercial, new SolverOptions(), [
+            new CriticHint(4, 0, 9, 0, 0, 1.25), new CriticHint(7, 12, 0, 0, 0, 1.25),
+            new CriticHint(9, 0, 0, 0, 0, 1.25)]);
+        Check(reviewed.Solved && reviewed.Plan.Moves.Count == 0 && reviewed.DroppedHints.Count(h => h.Reason == "alignment") == 2,
+            "critic cannot degrade KPI or callout alignment or enlarge footer text");
+        var denseBusiness = business with { Boxes = Enumerable.Range(1, 14).Select(id =>
+            new ShapeBox(id, "text", 52, 36 + id * 14, 600, 30, 14, 528)).ToArray() };
+        var denseBreaker = LayoutSolver.Solve(denseBusiness, commercial, new SolverOptions());
+        Check(!denseBreaker.Solved && denseBreaker.Iterations == 0 && denseBreaker.Plan.Moves.Count == 0,
+            "14 boxes with 7,392 characters still overload before any writes");
+
         // ---- Verifier ----
         var bad = new Slide2D(720, 405, [
             new ShapeBox(1, "text", 10, 100, 200, 30, 14, 10), new ShapeBox(2, "text", 100, 110, 200, 30, 14, 10),

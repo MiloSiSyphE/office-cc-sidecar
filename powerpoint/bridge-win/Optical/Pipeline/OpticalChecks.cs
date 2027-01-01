@@ -9,7 +9,7 @@ internal static class OpticalChecks
     const string Pass = """{"whitespace":8,"contrast":8,"flow":8,"balance":8,"hints":[],"summary":"ok"}""";
     const string Fail = """{"whitespace":5,"contrast":8,"flow":6,"balance":8,"pass":true,"hints":[{"id":1,"dx":12,"dy":0,"dw":0,"dh":0,"fontScale":1,"note":"nudge"}],"summary":"crowded"}""";
 
-    sealed record Spec(int Id, double X, double Y, double W, double H, double Font, int Chars);
+    sealed record Spec(int Id, double X, double Y, double W, double H, double Font, int Chars, bool Multiline = false);
 
     static void BuildDeck(string path, params Spec[] shapes)
     {
@@ -22,7 +22,9 @@ internal static class OpticalChecks
         long E(double pt) => (long)Math.Round(pt * 12700);
         var sp = string.Concat(shapes.Select(s =>
             $"<p:sp><p:nvSpPr><p:cNvPr id='{s.Id}' name='S{s.Id}'/><p:cNvSpPr txBox='1'/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x='{E(s.X)}' y='{E(s.Y)}'/><a:ext cx='{E(s.W)}' cy='{E(s.H)}'/></a:xfrm></p:spPr>"
-            + $"<p:txBody><a:bodyPr/><a:p><a:r><a:rPr sz='{(int)(s.Font * 100)}'/><a:t>SECRET{s.Id}{new string('x', Math.Max(0, s.Chars - 7))}</a:t></a:r></a:p></p:txBody></p:sp>"));
+            + $"<p:txBody><a:bodyPr/><a:p><a:r><a:rPr sz='{(int)(s.Font * 100)}'/><a:t>SECRET{s.Id}</a:t></a:r>"
+            + (s.Multiline ? "<a:br/><a:r><a:t>abc</a:t></a:r></a:p><a:p>" : "")
+            + $"<a:r><a:t>{new string('x', Math.Max(0, s.Chars - (s.Multiline ? 10 : 7)))}</a:t></a:r></a:p></p:txBody></p:sp>"));
         Add("ppt/slides/slide1.xml", $"<p:sld {Ns}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id='1' name=''/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{sp}</p:spTree></p:cSld></p:sld>");
     }
 
@@ -75,7 +77,7 @@ internal static class OpticalChecks
             }
         }
         public ISlideWriter MakeWriter() => new Writer(this);
-        public OpticalPipeline Pipeline() => new(new Cloner(this), new Renderer(this), new Writer(this), new Llm(this), () => LiveSlide, () => Stale, p => Stages.Add($"{p.Stage}:{p.State}"), Dir);
+        public OpticalPipeline Pipeline(Func<Slide2D>? live = null) => new(new Cloner(this), new Renderer(this), new Writer(this), new Llm(this), live ?? (() => LiveSlide), () => Stale, p => Stages.Add($"{p.Stage}:{p.State}"), Dir);
         public void Dispose() { try { Directory.Delete(Dir, true); } catch (IOException) { } }
         public bool PngLeft => Directory.EnumerateFiles(Dir, "*.png", SearchOption.AllDirectories).Any();
         public bool RenderDirLeft => Directory.EnumerateDirectories(Dir, "render-*").Any();
@@ -95,6 +97,23 @@ internal static class OpticalChecks
         bool Clean(Slide2D s) => Verifier.Check(s, limits, 10).Count == 0;
 
         // HITL exit 2: overload writes nothing, renders nothing, uploads nothing, leaves no shadow behind.
+        using (var h = new Harness(new Spec(1, 80, 70, 400, 70, 18, 16, Multiline: true)))
+        {
+            var liveBox = h.LiveSlide.Boxes.Single() with { FontPt = 14, TextChars = PlanOps.CountText("SECRET1\vabc\r\nxxxxxx") };
+            var live = h.LiveSlide with { Boxes = [liveBox] };
+            var multiline = new OpticalRequest(1, false, false, PreviewOnly: true, LiveBaseline: live);
+            var outcome = h.Pipeline(() => live).Run(multiline, CancellationToken.None);
+            Check(outcome.Kind == OpticalOutcomeKind.PreviewOnly && h.Writes == 0, "unchanged multiline text and inherited live font can be previewed");
+            foreach (ShapeBox[] changed in new ShapeBox[][] {
+                [liveBox with { TextChars = liveBox.TextChars + 1 }], [liveBox with { X = liveBox.X + 3 }],
+                [liveBox, liveBox with { Id = 2 }], [], [liveBox with { FontPt = 15 }],
+            })
+            {
+                var stale = h.Pipeline(() => live with { Boxes = changed }).Run(multiline with { PreviewOnly = false }, CancellationToken.None);
+                Check(stale.Kind == OpticalOutcomeKind.Stale && h.Writes == 0, "live text, geometry, font and shape membership changes stop writes");
+            }
+        }
+
         using (var h = new Harness(Crowded()))
         {
             var before = h.LiveBytes;
@@ -201,7 +220,7 @@ internal static class OpticalChecks
         {
             h.Replies.Enqueue("""{"whitespace":5,"contrast":8,"flow":6,"balance":8,"hints":[{"id":1,"dx":0.001,"note":"SECRET note"},{"id":42,"dx":5}],"summary":"SECRET slide text"}""");
             var o = h.Pipeline().Run(req with { ConsentUpload = true }, CancellationToken.None);
-            Check(o.Visual == "partial:hints_unsatisfied" && o.Rounds == 1 && o.Review?.StopReason == "no_effective_hints"
+            Check(o.Visual == "partial:hints_unsatisfied" && h.Stages.Contains("VisualReview:done") && o.Rounds == 1 && o.Review?.StopReason == "no_effective_hints"
                 && o.Review.HintIssues.SequenceEqual([new(1, 42, "unknown_target"), new(1, 1, "below_threshold")]), "partial outcome explains parser and solver rejections");
             Check(o.Review?.LastVerdict is { Whitespace: 5, Contrast: 8, Flow: 6, Balance: 8, Summary: "留白需改善，阅读动线需改善" },
                 "review summary never includes free-form model text");
@@ -277,7 +296,7 @@ internal static class OpticalChecks
         var v = VlmCritic.Parse("```json\n" + Fail + "\n```", geo);
         Check(!v.Pass && v.Hints.Count == 1 && v.Hints[0].Dx == 12, "fenced reply parsed, model-claimed pass ignored");
         var clamped = VlmCritic.Parse("""{"whitespace":99,"contrast":-4,"flow":8,"balance":8,"hints":[{"id":1,"dx":9999,"fontScale":9},{"id":42,"dx":1}],"summary":"x"}""", geo);
-        Check(clamped.Whitespace == 10 && clamped.Contrast == 0 && clamped.Hints.Count == 1 && clamped.Hints[0].Dx <= 120 && clamped.Hints[0].FontScale == 1.25, "scores and hints are clamped, unknown ids dropped");
+        Check(clamped.Whitespace == 10 && clamped.Contrast == 0 && clamped.Hints.Count == 1 && clamped.Hints[0].Dx <= 120 && clamped.Hints[0].FontScale == 1.0, "scores and hints are clamped, unknown ids dropped");
         var nested = VlmCritic.Parse("""
             {unrelated} {"whitespace":9} } {unfinished
             ```json

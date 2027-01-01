@@ -1,7 +1,7 @@
 /// <summary>Aligns positions to nearby shape guides or a fine baseline, preserving size and type.</summary>
 internal static class GridSnap
 {
-    const double Magnet = 12;
+    const double Magnet = 16;
     const double NeighborGap = 72;
     const double Eps = 0.01;
 
@@ -39,14 +39,14 @@ internal static class GridSnap
             }
             if (!changed)
                 return PlanOps.Diff(s, s with { Boxes = boxes });
-            if (boxes.Where((b, i) => Math.Abs(b.X - original[i].X) > Magnet + Eps ||
-                Math.Abs(b.Y - original[i].Y) > Magnet + Eps).Any()) break;
         }
         return Plan.Empty;
 
         bool Safe(int index, ShapeBox candidate)
         {
             var box = boxes[index];
+            if (Math.Abs(candidate.X - original[index].X) > Magnet + Eps ||
+                Math.Abs(candidate.Y - original[index].Y) > Magnet + Eps) return false;
             if (candidate.X < c.MarginLeft - Eps || candidate.Y < c.MarginTop - Eps ||
                 candidate.Right > s.Width - c.MarginRight + Eps || candidate.Bottom > s.Height - c.MarginBottom + Eps) return false;
             for (int j = 0; j < boxes.Length; j++)
@@ -75,7 +75,7 @@ internal static class GridSnap
                 var guide = boxes[j];
                 double gap = horizontal ? Math.Max(guide.Y - box.Bottom, box.Y - guide.Bottom)
                     : Math.Max(guide.X - box.Right, box.X - guide.Right);
-                if (!fixedBox[j] && gap > NeighborGap) continue;
+                if (gap > NeighborGap) continue;
                 for (int edge = 0; edge < 3; edge++)
                 {
                     double delta = At(boxes[j], edge) - At(box, edge);
@@ -84,7 +84,25 @@ internal static class GridSnap
             }
             foreach (var guide in guides.OrderBy(g => g.Priority).ThenBy(g => Math.Abs(g.Delta)).ThenBy(g => g.Id).ThenBy(g => g.Edge))
                 if (Candidate(current + guide.Delta) is { } match) return match;
+            // Use a shared guide before rounding an isolated shape. The first
+            // card can move toward its row/column instead of spending part of
+            // the other cards' movement budget on an unrelated grid line.
+            double start = Pos(original[index]);
+            var peers = original.Where((other, j) => j != index && !fixedBox[j] &&
+                Math.Abs(Size(other) - Size(box)) <= Magnet && Math.Abs(Pos(other) - start) <= 2 * Magnet &&
+                PeerGap(original[index], other) is >= 0 and <= NeighborGap).Select(Pos).ToArray();
+            if (peers.Any(position => Math.Abs(position - start) <= Magnet))
+            {
+                var shared = peers.Append(start).Where(position => Math.Abs(position - start) <= Magnet)
+                    .OrderByDescending(position => peers.Count(peer => Math.Abs(peer - position) <= Magnet))
+                    .ThenBy(position => Math.Abs(position - start));
+                foreach (double position in shared)
+                    if (Candidate(position) is { } match) return match;
+            }
             return Candidate(Math.Clamp(Math.Round(current / step) * step, min, max)) ?? box;
+
+            double PeerGap(ShapeBox a, ShapeBox b) => horizontal ? Math.Max(b.Y - a.Bottom, a.Y - b.Bottom)
+                : Math.Max(b.X - a.Right, a.X - b.Right);
 
             ShapeBox? Candidate(double position)
             {

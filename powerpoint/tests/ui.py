@@ -23,9 +23,11 @@ window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name
  case 'inspect_workbook':return {name:'W27.xlsx',sheets:['周趋势','渠道'],areas:[{name:'TrendBlock',sheet:'周趋势',range:'A1:C6'}]};
  case 'read_workbook':return {name:'W27.xlsx',path:args.path,sheet:args.sheet,range:'A1:C2',columns:[1,2,3],headers:['周','金额','比例'],rows:[['周','金额','比例'],['W27',13205.4,0.2361]],preview:[['周','金额','比例'],['W27','13,205.40','23.61%']],rowCount:2,columnCount:3,formulas:1};
  case 'status':return info;
+ case 'excel_open':events.bridge({payload:{event:'excel_state',data:{state:'editing',slideId:257,sourceId:4,chartIds:[]}}});return {opened:true};
+ case 'excel_edit_finish':return {state:window.editorOpen?'editing':'pending',slideId:257,sourceId:4,chartIds:[6]};
  case 'open_documents':return [{key:'fixed-window-A',name:'同名.pptx',path:'C:/One/同名.pptx',window:1},{key:'fixed-window-B',name:'同名.pptx',path:'C:/Two/同名.pptx',window:2}];
  case 'connect_document':
-   info={...info,bindingId:'original',original:true,bound:true,path:'C:/Two/同名.pptx',undo:0};
+   info={...info,profile:{...info.profile,templateName:null},bindingId:'original',original:true,bound:true,path:'C:/Two/同名.pptx',undo:0};
    return {status:info,selection:slide,overview:{slides:[{count:2},{count:9}]}};
  case 'tools':return [{name:'layout_preview'},{name:'data_insert'}];
  case 'selection_read':return slide;
@@ -34,6 +36,7 @@ window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name
  case 'template_choose':info.profile.templateName=args.path;return {};
  case 'new':if(window.fail){window.fail=false;info.pending='Pending.pptx';throw Error('模拟绑定失败');}
  case 'open':case 'rewind':case 'attach':case 'reconnect':
+   if(['new','open','attach'].includes(op)||info.pending)info.profile={...info.profile,templateName:null};
    info.pending=null;info.bindingId='work';info.original=false;info.bindingLost=false;info.bound=true;info.path=slide.name;info.history=[];info.undo=0;
    return {status:info,selection:slide,overview:{slides:[{count:2},{count:9}]}};
  case 'chat':
@@ -284,15 +287,17 @@ with sync_playwright() as p:
  assert stages()==[['影子克隆','done','完成'],['几何求解','done','完成'],['视觉评审','skipped','已跳过'],['应用画布','pending','等待']]
  assert '已跳过视觉评审' in page.locator('#opticalDetail').inner_text()
  emit('optical',dict(stage='Apply',state='skipped',detail='preview'))
- def finish_preview(plan_id, scope='selection'):
+ def finish_preview(plan_id, scope='selection', visual='reviewed'):
     page.wait_for_function("typeof window.finishOptical==='function'")
-    page.evaluate("([planId,scope])=>finishOptical({outcome:'preview_only',visual:'reviewed',moved:1,message:'方案已就绪',critic:{whitespace:8,contrast:9,flow:7,balance:8,summary:'布局清晰'},preview:{planId,scope,bindingId:'work',slideId:257,expiresUtc:new Date(Date.now()+300000).toISOString(),changedObjects:[{id:4,name:'<b>数字</b>',dx:1.25,dy:-2,dw:0,dh:0,fontDelta:1}]}})",[plan_id,scope])
+    page.evaluate("([planId,scope,visual])=>finishOptical({outcome:'preview_only',visual,moved:1,message:'方案已就绪',critic:{whitespace:8,contrast:9,flow:7,balance:8,summary:'布局清晰'},preview:{planId,scope,bindingId:'work',slideId:257,expiresUtc:new Date(Date.now()+300000).toISOString(),changedObjects:[{id:4,name:'<b>数字</b>',dx:1.25,dy:-2,dw:0,dh:0,fontDelta:1}]}})",[plan_id,scope,visual])
     page.locator('#opticalPreview').wait_for()
     settled()
- finish_preview('discard-me')
+ emit('optical',dict(stage='VisualReview',state='done',detail='partial:hints_unsatisfied'))
+ finish_preview('discard-me',visual='partial:hints_unsatisfied')
  assert '留白 8/10 · 对比 9/10 · 阅读流 7/10 · 平衡 8/10' in page.locator('#previewScores').inner_text()
- assert page.locator('#previewSummary').inner_text()=='布局清晰' and '<b>数字</b> (#4)' in page.locator('#previewChanges').inner_text()
+ assert '已复核，视觉评分未达标' in page.locator('#previewSummary').inner_text() and '布局清晰' in page.locator('#previewSummary').inner_text() and '<b>数字</b> (#4)' in page.locator('#previewChanges').inner_text()
  assert page.locator('#previewChanges b').count()==0 and count('optical_resolve_plan')==0
+ assert page.locator('[data-stage=VisualReview] small').inner_text()=='已复核'
  shot('optical-preview')
  page.locator('#previewDiscard').click();assert got('optical_resolve_plan',{'planId':'discard-me','action':'discard'})
  assert page.locator('#opticalPreview').is_hidden() and page.evaluate('window.canvasWrites||0')==0
@@ -368,7 +373,7 @@ with sync_playwright() as p:
  page.wait_for_function("ops.filter(x=>x.op==='chat').length==="+str(chats+1));wait()
  turn=last('chat');assert turn['prompt']=='把第 2 页拆成两页，保留全部文字。' and turn['allow']==False and page.locator('#modeReadonly').is_checked()
  choose('controlled')
- assert not page.evaluate("ops.some(x=>x.op==='approve')") and over.locator('.opts').count()==0 and '将拆成两页' in over.inner_text()
+ assert not page.evaluate("ops.some(x=>x.op==='approve')") and over.locator('.opts').count()==0 and '已生成后续指令并交给对话' in over.inner_text() and '原稿未改动。' not in over.inner_text()
  page.evaluate("resolution=null")
  emit('overload',dict(kind='overload',id='o2',reason='版面过密',metrics={},violations=[],options=offered))
  again=page.locator('.card[aria-label="页面信息密度过高"]').nth(1);again.wait_for()
@@ -381,6 +386,13 @@ with sync_playwright() as p:
  page.locator('#ask').fill('我正在写的草稿');chats=count('chat');third.get_by_role('button',name='精简文字').click()
  third.get_by_text('后续指令未自动发送').wait_for()
  assert page.locator('#ask').input_value()=='我正在写的草稿' and count('chat')==chats
+ assert '后续指令待发送' in third.inner_text() and '原稿未改动。' not in third.inner_text()
+ emit('overload',dict(kind='overload',id='o4',reason='版面过密',metrics={},violations=[],options=offered))
+ relaxed=page.locator('.card[aria-label="页面信息密度过高"]').last
+ page.evaluate("resolution={action:'relax_font',message:'已放宽字号并应用，调整了 2 个对象。'}")
+ relaxed.get_by_role('button',name='放宽最小字号').click()
+ relaxed.get_by_text('已放宽字号并应用',exact=False).wait_for()
+ assert '原稿未改动。' not in relaxed.inner_text() and count('chat')==chats
  # narrow window: nothing overflows
  for width,height in [(355,455),(438,785)]:
     page.set_viewport_size({'width':width,'height':height})
@@ -585,6 +597,43 @@ with sync_playwright() as p:
  pc('k1').get_by_role('button',name='拒绝').click();assert decided('k1','deny')
  assert not errors,errors
  print('permission layer passed',page.evaluate("ops.length"),'calls')
+ # Switch documents with live shape and workbook refs, a template, pasted data and an image.
+ page.set_viewport_size({'width':438,'height':785})
+ page.goto(url+'/src/')
+ click('new')
+ def add_document_inputs():
+    click('pin')
+    click('attachMenu');click('localExcel');click('keepExcel')
+    click('attachMenu');click('image')
+    click('attachMenu');click('template')
+    page.evaluate("""()=>{const dt=new DataTransfer();dt.setData('text/plain',LiveData.tsv(LiveData.example));document.querySelector('#ask').dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));}""")
+    assert page.locator('#refs .chip').count()==5
+ def reset_after_switch():
+    page.wait_for_function("document.querySelectorAll('#refs .chip').length===0 && !info.profile.templateName")
+    assert page.locator('#ask').input_value()==''
+    click('pin')
+    assert page.locator('#refs [data-ref="1"]').count()==1
+    assert page.evaluate('dataRefs.length===0 && rows===null && imagePath===null')
+    click('attachMenu');click('clearRefs')
+ for op in ['open','attach','new','connect']:
+    add_document_inputs()
+    click('files');click(op)
+    if op=='connect':page.locator('#documentList button').nth(1).click()
+    reset_after_switch()
+ # Explicit Excel finish retains the control while the editor is still active.
+ click('files');click('new')
+ page.evaluate("window.editorOpen=true;events.bridge({payload:{event:'excel_state',data:{state:'editing',slideId:257,sourceId:4,chartIds:[]}}})")
+ click('finishExcel');assert page.locator('#finishExcel').is_visible()
+ page.evaluate('window.editorOpen=false');click('finishExcel')
+ page.locator('#syncExcel').wait_for();assert page.locator('#finishExcel').is_hidden()
+ # An automatically created first copy carries the user's input into the first turn.
+ page.goto(url+'/src/')
+ click('attachMenu');click('image')
+ send('在新页插入附图');accept()
+ page.locator('article.answer').first.wait_for();wait()
+ assert last('chat')['imagePath']=='figure.png'
+ assert not errors,errors
+ print('document reset and embedded Excel interactions passed')
  page.goto(url+'/Tutorial.html')
  links=page.locator('#nav a').evaluate_all('els=>els.map(x=>x.hash)')
  assert '#templates' in links and '#prefs' in links and '#blank' in links

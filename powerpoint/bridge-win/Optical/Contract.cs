@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 using J = System.Text.Json.Nodes.JsonObject;
 
 /// <summary>One shape on a slide, in points. Kind: title, body, text, picture, chart, table, shape.</summary>
-internal sealed record ShapeBox(int Id, string Kind, double X, double Y, double W, double H, double FontPt = 0, int TextChars = 0, bool Locked = false)
+internal sealed record ShapeBox(int Id, string Kind, double X, double Y, double W, double H, double FontPt = 0, int TextChars = 0, bool Locked = false, bool MixedFonts = false)
 {
     public double Right => X + W;
     public double Bottom => Y + H;
@@ -42,7 +42,7 @@ internal sealed record Constraints(
     double MinFontPt, double MinGap, int GridCols = 24, int GridRows = 16, double LineSpacing = 1.2)
 {
     public static Constraints Default(double slideWidth, double slideHeight) => new(
-        slideWidth * 0.05, slideWidth * 0.05, slideHeight * 0.06, slideHeight * 0.06, 12, 6);
+        slideWidth * 0.05, slideWidth * 0.05, slideHeight * 0.06, slideHeight * 0.06, 11, 6);
 }
 
 internal enum OpticalStage { ShadowClone, GeometrySolve, VisualReview, Apply }

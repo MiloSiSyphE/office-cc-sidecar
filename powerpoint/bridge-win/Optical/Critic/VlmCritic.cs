@@ -13,7 +13,7 @@ internal static class VlmCritic
         Judge only: whitespace comfort, colour contrast, visual flow, balance.
         Reply with STRICT JSON only, no prose, no code fences:
         {"whitespace":0-10,"contrast":0-10,"flow":0-10,"balance":0-10,
-         "hints":[{"id":<shape id from the list>,"dx":pt,"dy":pt,"dw":pt,"dh":pt,"fontScale":0.8-1.25}],
+         "hints":[{"id":<shape id from the list>,"dx":pt,"dy":pt,"dw":pt,"dh":pt,"fontScale":0.8-1.0}],
          "summary":"one layout observation code from the list below"}
         Summary codes: tight_whitespace, uneven_whitespace, weak_contrast, unclear_flow, unbalanced, balanced_layout.
         Use only these codes and never quote or paraphrase slide content.
@@ -118,7 +118,7 @@ internal static class VlmCritic
                 double Shift(string k) => Math.Clamp(N(k, 0), -reach, reach);
                 double scale = N("fontScale", 1);
                 hints.Add(new CriticHint(id, Shift("dx"), Shift("dy"), Shift("dw"), Shift("dh"),
-                    scale == 0 ? 1 : Math.Clamp(scale, 0.8, 1.25)));
+                    scale == 0 ? 1 : Math.Clamp(scale, 0.8, 1.0)));
             }
             if (array.GetArrayLength() > 16) rejected.Add(new(null, "hint_limit"));
         }

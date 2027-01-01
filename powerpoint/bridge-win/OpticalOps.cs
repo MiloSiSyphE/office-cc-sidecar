@@ -283,7 +283,7 @@ internal static partial class Session
         var boundary = new LiveBoundary(slideId, binding, snapshot: !inAgent || !agentSnapshot, direct: true, CancellationToken.None);
         var pipeline = new OpticalPipeline(boundary, boundary, boundary, null, () => OpticalHost.ReadLive(slideId),
             () => Office.BindingId != binding || Office.BindingLost, PushStage, OpticalTemp());
-        var outcome = pipeline.Run(new OpticalRequest(OpticalHost.SlideIndexOf(slideId), Office.Original, false, limits, SelectedIds: selected, PreviewOnly: a.B("previewOnly")), CancellationToken.None);
+        var outcome = pipeline.Run(new OpticalRequest(OpticalHost.SlideIndexOf(slideId), Office.Original, false, limits, SelectedIds: selected, PreviewOnly: a.B("previewOnly"), LiveBaseline: live), CancellationToken.None);
         return Finish(outcome, live, slideId, binding, limits);
     }
 
@@ -319,7 +319,7 @@ internal static partial class Session
                 () => Program.OnSta(() => Office.BindingId != page.Binding || Office.BindingLost ||
                     (previewOnly && (!ReferenceEquals(previewPage, page) || !IsOpticalPage(page))), ct), PushStage, OpticalTemp());
             var outcome = pipeline.Run(new OpticalRequest(start.index, start.original, consent, start.limits,
-                SelectedIds: start.selected, PreviewOnly: previewOnly), ct);
+                SelectedIds: start.selected, PreviewOnly: previewOnly, LiveBaseline: start.live), ct);
             return Program.OnSta(() =>
             {
                 object? preview = null;
@@ -395,7 +395,7 @@ internal static partial class Session
             "cancel" => "已取消，原稿未改动。",
             "relax_font" when resolution.Retry == null => "放宽字号后仍无法排下，原稿未改动。",
             "relax_font" => "",
-            _ => "已把处理建议交给对话，原稿暂未改动。",
+            _ => "",
         };
         if (resolution.Action == "relax_font" && resolution.Retry != null)
         {

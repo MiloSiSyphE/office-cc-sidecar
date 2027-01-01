@@ -94,7 +94,7 @@ internal static class ShadowDeck
             if ((int?)nv?.Element(P + "cNvPr")?.Attribute("id") is not int id || xfrm == null) { unresolved++; continue; }
             var off = xfrm.Element(A + "off");
             var ext = xfrm.Element(A + "ext");
-            int chars = el.Descendants(A + "t").Sum(t => t.Value.Length);
+            int chars = el.Element(P + "txBody")?.Descendants(A + "t").Sum(t => PlanOps.CountText(t.Value)) ?? 0;
             bool locked = el.Name.LocalName == "grpSp" || ((long?)xfrm.Attribute("rot") ?? 0) != 0;
             shapes.Add(new Shape(new ShapeBox(id, Kind(el, ph), Pt(off, "x"), Pt(off, "y"), Pt(ext, "cx"), Pt(ext, "cy"), FontPt(el, chars), chars, locked), el));
         }
@@ -127,8 +127,14 @@ internal static class ShadowDeck
     static double FontPt(XElement shape, int chars)
     {
         if (chars == 0) return 0;
-        int? First(XName name) => shape.Descendants(name).Select(e => (int?)e.Attribute("sz")).FirstOrDefault(v => v != null);
-        return (First(A + "rPr") ?? First(A + "defRPr") ?? 1800) / 100.0;
+        var body = shape.Element(P + "txBody");
+        var text = body?.Descendants(A + "t").FirstOrDefault(t => PlanOps.CountText(t.Value) > 0);
+        var paragraph = text?.Ancestors(A + "p").FirstOrDefault()?.Element(A + "pPr");
+        var level = (int?)paragraph?.Attribute("lvl") ?? 0;
+        var style = body?.Element(A + "lstStyle")?.Element(A + $"lvl{level + 1}pPr");
+        return ((int?)text?.Parent?.Element(A + "rPr")?.Attribute("sz") ??
+            (int?)paragraph?.Element(A + "defRPr")?.Attribute("sz") ??
+            (int?)style?.Element(A + "defRPr")?.Attribute("sz") ?? 1800) / 100.0;
     }
 
     // Layout first, then master: a layout title usually has no xfrm of its own and defers to the master.

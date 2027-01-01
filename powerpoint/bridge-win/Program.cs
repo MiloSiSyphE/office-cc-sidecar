@@ -48,7 +48,7 @@ internal static class Program
     }
     static void Poll(bool force=false){
         var window=chat==null&&OperatingSystem.IsWindows()&&OleEditing.Monitoring?OleEditing.WindowStatus():null;
-        if(window?.anchorInputEnabled==false){
+        if(window is {anchorInputEnabled:false} or {editOwned:true}){
             Session.ObserveOpticalPage(0);
             OleEditing.Poll(null,window);
             return;
@@ -58,7 +58,11 @@ internal static class Program
         catch(Office.BindingLostException e){item=new{lost=true,error=e.Message};}
         catch(Exception e){item=new{error=e.Message};}
         if(chat==null&&OperatingSystem.IsWindows()){
-            try{OleEditing.Poll(Wire.Obj(item),window);}
+            try{
+                var binding=Office.BindingId;
+                OleEditing.Poll(Wire.Obj(item),window);
+                if(Office.BindingId!=binding)item=Office.Selection();
+            }
             catch(Exception e){Session.ExcelMonitorError(e);}
         }
         string t=Wire.Dump(item);if(force||t!=last){last=t;Wire.Push("selection",item);}
@@ -276,7 +280,14 @@ internal static class Program
 
 internal static partial class Session
 {
-    public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PowerPointLive");
+    public static readonly string Root=DataRoot();
+    static string DataRoot(){
+#if DEBUG
+        if(Environment.GetEnvironmentVariable("PPTLIVE_QA_DATA_ROOT") is {Length:>0} qaDataRoot)
+            return Path.GetFullPath(qaDataRoot);
+#endif
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PowerPointLive");
+    }
     static string Prefs=>Path.Combine(Root,"PowerPoint_Preferences.md");
     static string folder="";
     internal static string? QaRoot{get;private set;}
@@ -386,10 +397,6 @@ internal static partial class Session
         Log("chart_revision",new J{{"slideId",page}},state,detail);
         Wire.Push("transaction",new{stage=state,slideId=page});
     }
-    // Native chart data revisions explicitly advance the same turn to the verified successor.
-    public static void ContinueOnRevision(){
-        if(turn!=null)turnBinding=Office.BindingId;
-    }
     static void ValidateTurn(){
         if(turn==null||turnBinding!=Office.BindingId)throw new InvalidOperationException("本轮文稿绑定已失效。");
         _=Office.BoundDocument();
@@ -423,8 +430,13 @@ internal static partial class Session
             throw new IOException("副本已保存但无法打开。请从文件菜单重新选择。"+e.Message,e);
         }
         folder=Office.Original?"":Path.GetDirectoryName(dest)!;
+        bool recoveredNewDocument=pending!=null&&recover;
         pending=pendingOp=pendingInput=null;
-        if(previousBinding!=Office.BindingId){OleEditing.Reset();undo.Clear();history.Clear();completedSteps.Clear();}
+        if(previousBinding!=Office.BindingId){
+            SyncPermission();
+            OleEditing.Reset();undo.Clear();history.Clear();completedSteps.Clear();clarification=null;
+            if(op!="reconnect"||recoveredNewDocument)Profile.ResetTemplate();
+        }
         object? audit=null;
         try{audit=Office.Direct("layout_audit",new J());}catch(Exception e){Log("layout_audit",a,"error",new{e.HResult});}
         return new{binding.overview,binding.selection,status=Status(),audit,excelState=OleEditing.CurrentState};
@@ -432,7 +444,9 @@ internal static partial class Session
     static object Connect(J a){
         var binding=Office.Connect(a.S("key"));
         folder="";
-        OleEditing.Reset();undo.Clear();history.Clear();completedSteps.Clear();
+        SyncPermission();
+        OleEditing.Reset();undo.Clear();history.Clear();completedSteps.Clear();clarification=null;
+        Profile.ResetTemplate();
         pending=pendingOp=pendingInput=null;
         return new{binding.overview,binding.selection,status=Status()};
     }
@@ -445,6 +459,7 @@ internal static partial class Session
         OleEditing.Reset();
         var dest=Unique("Restored");
         var binding=Office.RestoreRevision(snap.file,dest,snap.page);
+        SyncPermission();
         undo.Pop();history.RemoveRange(snap.turns,history.Count-snap.turns);
         object selection=binding.selection;
         Log("restore_snapshot",new J(),"ok",Path.GetFileName(snap.file));

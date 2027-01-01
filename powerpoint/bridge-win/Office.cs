@@ -299,8 +299,12 @@ internal static class Office
         if(op=="reconnect"){
             if(CanRecover(dest))return Bind(pendingDocument!,dest,pendingApp,pendingWindow);
             if(BoundPath!=dest)throw new IOException("没有可重试的文稿实例，请从文件菜单重新选择。");
-            object doc=Doc();
-            return new Binding(OverviewOf(doc),SelectionOf(doc));
+            try{
+                object doc=Doc();
+                return new Binding(OverviewOf(doc),SelectionOf(doc));
+            }catch(BindingLostException) when(fixedTarget is {Original:false} previous){
+                return ReopenCopy(previous);
+            }
         }
         if(op=="open"&&(!File.Exists(path)||!path.EndsWith(".pptx",StringComparison.OrdinalIgnoreCase)))throw new ArgumentException("请选择有效的 .pptx 文件。");
         if(Session.QaRoot!=null&&fixedTarget is {Original:false,App:not null} current&&op is "open" or "attach"){
@@ -343,6 +347,22 @@ internal static class Office
         if(opened.Slides.Count==0)opened.Slides.Add(1,12);
         return Bind((object)opened,dest,app,pendingWindow);
     }
+    static Binding ReopenCopy(FixedDocument previous){
+        if(!File.Exists(previous.Path))throw new IOException("工作副本文件已不存在。请从文件菜单重新打开或导入文稿。");
+        object application=previous.App??(object)App(true);
+        dynamic app=application;
+        bool alreadyOpen;
+        try{alreadyOpen=ContainsPath(app,previous.Path);}
+        catch(COMException e) when(e.HResult is unchecked((int)0x80010108) or unchecked((int)0x800706BA)){
+            app=application=App(true);
+            alreadyOpen=ContainsPath(app,previous.Path);
+        }
+        if(alreadyOpen)throw new IOException("工作副本已在其他窗口打开。请关闭该窗口后重试，或从文件菜单重新选择文稿。");
+        object document=app.Presentations.Open(previous.Path,0,0,-1);
+        try{return Bind(document,previous.Path,application);}
+        catch{CloseCandidate(app,document,previous.Path);throw;}
+    }
+
     internal static Binding RestoreRevision(string source,string destination,int preferredPage){
         return ReplaceFromFile(source,destination,preferredPage);
     }
@@ -407,7 +427,7 @@ internal static class Office
     }
 
     static Binding OpenAndReplace(FixedDocument previous,string file,int page,int fallbackShape,
-        Action<object> verify,CancellationToken token,RevisionContent? anchorBaseline=null,int anchorSource=0){
+        Action<object> verify,CancellationToken token,RevisionContent? anchorBaseline=null,int anchorSource=0,bool continueTurn=false){
         dynamic app=previous.App??App(),old=previous.Document;
         object? hidden=null;
         object? outsideWindow=null;
@@ -480,7 +500,8 @@ internal static class Office
                 Bind(recovered,previous.Path,(object)app,win,id:previous.Id);
                 Stage("recovered_previous");
             });
-            Session.ContinueOnRevision();
+            if(continueTurn && !previous.Original && !Original && BindingId is { } successor)
+                Session.ContinueOnRevision(previous.Id,successor);
             if(outsideWindow!=null)try{
                 if(Contains(app.Windows,outsideWindow))((dynamic)outsideWindow).Activate();
             }catch(COMException){}
@@ -670,7 +691,7 @@ internal static class Office
                 finally{if(File.Exists(probe))File.Delete(probe);}
                 Session.Phase("verified_saved_objects",page);
             }
-        },token,anchorBaseline,anchorSource);
+        },token,anchorBaseline,anchorSource,continueTurn:true);
         return result;
     }
 

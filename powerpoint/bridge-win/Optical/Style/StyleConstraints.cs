@@ -14,7 +14,7 @@ internal static class StyleConstraints
             MarginRight = Edge("marginRight", slideW, defaults.MarginRight),
             MarginTop = Edge("marginTop", slideH, defaults.MarginTop),
             MarginBottom = Edge("marginBottom", slideH, defaults.MarginBottom),
-            MinFontPt = Metric(profile, "bodyFontPt") is { } font ? Math.Min(18, Math.Max(10, Math.Floor(font.P10))) : defaults.MinFontPt,
+            MinFontPt = Metric(profile, "bodyFontPt") is { } font ? Math.Clamp(Math.Floor(font.P10), 10, 11) : defaults.MinFontPt,
             MinGap = Metric(profile, "objectGap") is { } gap ? Math.Clamp(gap.P10, 2, 24) : defaults.MinGap,
             LineSpacing = Metric(profile, "lineSpacing") is { } line ? Math.Clamp(line.P50, 1.0, 1.6) : defaults.LineSpacing,
         };

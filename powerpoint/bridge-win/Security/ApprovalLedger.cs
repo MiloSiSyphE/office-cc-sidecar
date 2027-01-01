@@ -81,6 +81,14 @@ internal sealed class ApprovalLedger
         }
     }
 
+    // Only the host-verified successor inherits the copy session. Approvals for
+    // particular calls still refer to the old canvas and must be requested again.
+    public void ContinueRevision(string previous, string successor)
+    {
+        lock (sync)
+            if (copyBinding == previous) copyBinding = successor;
+    }
+
     /// <summary>Drops everything tied to another binding. Returns whether copy-allow was cleared.</summary>
     public bool OnBinding(string? binding, bool original)
     {

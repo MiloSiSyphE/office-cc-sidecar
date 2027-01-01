@@ -144,7 +144,9 @@ function updateMode(){
 async function setPermission(op,args){
  const r=await request(op,args);status={...status,permission:{...perm(),...r}};updateMode();onOff('fullSwitch',!!perm().fullTools);
 }
-function resetInputs(keepRefs=false){clarifying=null;if(!keepRefs){refs=[];}rows=null;imagePath=null;$('source').value=profile().source||'';renderRefs();}
+function resetInputs(){clarifying=null;rows=null;imagePath=null;$('source').value=profile().source||'';renderRefs();}
+function resetDocumentRefs(){refs=[];dataRefs=[];nextRef=1;workbookDraft=null;replacing=null;}
+
 function refreshDock(mode){
  text('dockText',({waiting:'待连接',docked:'已贴合',moving:'贴合中',paused:'已暂停',minimized:'已最小化',detached:'重新贴合'})[mode]||'贴合');
  $('dock').classList.toggle('matched',mode==='docked');
@@ -156,22 +158,24 @@ async function dock(on){
  following=on;$('follow').innerHTML=icon(on?'pause':'play');$('follow').title=on?'暂停贴合':'恢复贴合';
  if(!ok)refreshDock('waiting');if(!on)refreshDock('paused');
 }
-async function load(op,path,keep=false,key=null){
+async function load(op,path,keepAttachments=false,key=null){
  if(op==='open'&&!path){path=await picker('pptx');if(!path)return false;}
  if(op==='rewind'&&!await confirmAction('回退上轮','修改过文稿时会打开恢复副本，保留当前版本。'))return false;
- updateSource(null);
+ const sameDocument=op==='rewind'||(op==='reconnect'&&!status.pending);
  const r=await request(op,key?{key}:path?{path}:{});lastPath=r.status.path;
  $('conversation').replaceChildren();hideTweak();clearPreview();show('fastFeedback',false);fastUndoBinding=null;updateStatus(r.status);updateSource(r.excelState??null);
  const n=r.overview.slides.reduce((a,b)=>a+b.count,0);
  status.empty=n===0;text('summary',r.overview.slides.length+' 页　·　'+n+' 个对象　·　'+(status.original?'原件只读':'工作副本'));
- if(op==='rewind'||op==='reconnect'){
+ if(sameDocument){
   const retained=[];
   for(const ref of refs){
    try{retained.push(await request('resolve_reference',ref));}
    catch{retained.push({...ref,missing:true});}
   }
-  refs=retained.filter(Boolean);resetInputs(true);$('ask').value='';resize();
- }else if(!keep){resetInputs();$('ask').value='';resize();}else{refs=[];renderRefs();}
+  refs=retained.filter(Boolean);
+ }else if(!keepAttachments)resetDocumentRefs();
+ if(!keepAttachments){resetInputs();$('ask').value='';resize();}
+ else renderRefs();
  observe(r.selection,true);
  for(const t of status.history||[]){message(t.ask,t.labels);trace(t.tools);answer(t.answer);}
  if(following)try{await dock(true);}catch(e){notice(e,true);}
@@ -221,7 +225,7 @@ async function send(){
   if(completed.length)traceSummary();
   if(result.changed&&lastPath!==result.path) add('small','revision','已在经校验的新副本中继续编辑，先前版本保留。');
   if(result.references)refs=result.references;
-  resetInputs(true);
+  resetInputs();
  }catch(e){
   trace(steps,scripts);traceSummary();add('article','error',String(e?.message||e));$('ask').value=prompt;resize();
  }finally{
@@ -362,7 +366,14 @@ async function act(id){
    $('localSheet').close();break;
   }
   case 'editSource':await request('excel_open');break;
-  case 'finishExcel':updateSource(await request('excel_edit_finish'));break;
+  case 'finishExcel':{
+   updateSource(await request('excel_edit_finish'));
+   if(!['editing','busy','blocked','finish_failed'].includes(sourceStatus?.state)){
+    updateStatus(await request('status'));
+    observe(await request('selection_read'),true);
+   }
+   break;
+  }
   case 'syncExcel':{
    if(!sourceStatus?.chartIds.length)return;
    if(sourceStatus.chartIds.length>1){notice('这个源表关联多个图表，请点选目标图表后说“从源表刷新”。');return;}
@@ -403,7 +414,7 @@ function menus(id=''){
  $('profileChip').setAttribute('aria-expanded',String(!$('profileMenu').hidden));
 }
 const PRIVACY='仅统计数据和色板离开文稿解析步骤，不含幻灯片文字，由本机 Claude Code 归纳。';
-const STAGE_STATE={pending:'等待',running:'进行中',done:'完成',skipped:'已跳过',failed:'失败',idle:'未执行'};
+const STAGE_STATE={pending:'等待',running:'进行中',done:'完成',reviewed:'已复核',skipped:'已跳过',failed:'失败',idle:'未执行'};
 const OUTCOME={applied:'已应用',geometry_only:'已完成（仅本地几何）',preview_only:'仅预览，原稿未改动',overload:'页面信息密度过高，原稿未改动',stale:'页面已变化，未应用',cancelled:'已取消',failed:'未完成'};
 const str=v=>typeof v==='string'?v:JSON.stringify(v);
 const guard=fn=>(...a)=>fn(...a).catch(e=>notice(e,true));
@@ -493,7 +504,7 @@ async function applyFast(){
 function clearPreview(){
  clearTimeout(previewTimer);previewPlan=null;show('opticalPreview',false);
 }
-function showPreview(plan,critic){
+function showPreview(plan,critic,visual){
  if(plan.planId===lastInvalidatedPlan||plan.bindingId!==status.bindingId||
     plan.slideId!==canvasSelection?.slideId||status.bindingLost)return;
  const ttl=Date.parse(plan.expiresUtc)-Date.now();
@@ -509,7 +520,8 @@ function showPreview(plan,critic){
  const scores=[['留白',critic?.whitespace],['对比',critic?.contrast],['阅读流',critic?.flow],['平衡',critic?.balance]]
   .filter(([,v])=>Number.isFinite(v)).map(([label,value])=>`${label} ${value}/10`);
  text('previewScores',scores.join(' · '));show('previewScores',scores.length>0);
- text('previewSummary',critic?.summary||'');show('previewSummary',!!critic?.summary);
+ const summary=[visual?.startsWith('partial:')?'已复核，视觉评分未达标。可查看评分和几何调整建议。':'',critic?.summary].filter(Boolean).join(' ');
+ text('previewSummary',summary);show('previewSummary',!!summary);
  show('opticalPreview',true);
 }
 async function resolvePreview(action){
@@ -543,9 +555,9 @@ async function runOptical(consentUpload,scope){
  openStrip(consentUpload?'几何求解加视觉评审（本次已授权上传当前页渲染图）':'仅本地几何');
  try{
   const r=await request('optical_run',{...scope,consentUpload,previewOnly:true});
-  finishStrip([OUTCOME[r.outcome]||r.outcome,r.moved?(r.outcome==='preview_only'?'建议调整 ':'移动 ')+r.moved+' 处':'',r.visual?'视觉评审：'+r.visual:'',r.message].filter(Boolean).join(' · '),r.outcome==='failed');
+  finishStrip([OUTCOME[r.outcome]||r.outcome,r.moved?(r.outcome==='preview_only'?'建议调整 ':'移动 ')+r.moved+' 处':'',r.visual?.startsWith('partial:')?'已复核，评分未达标':r.visual==='reviewed'?'已复核':r.visual?'视觉评审已跳过':'',r.message].filter(Boolean).join(' · '),r.outcome==='failed');
   updateStatus(await request('status'));
-  if(r.preview)showPreview(r.preview,r.critic);
+  if(r.preview)showPreview(r.preview,r.critic,r.visual);
  }catch(e){finishStrip(String(e?.message||e),true);throw e;}
 }
 function openStrip(label){
@@ -562,7 +574,7 @@ function setStage(li,state){li.dataset.state=state;li.lastElementChild.textConte
 function opticalEvent({stage,state,detail}){
  if((stage==='ShadowClone'&&state==='running'&&stripDone)||$('opticalStrip').hidden)openStrip('');
  const li=[...$('stages').children].find(x=>x.dataset.stage===stage);
- if(li)setStage(li,state);
+ if(li)setStage(li,stage==='VisualReview'&&detail?.startsWith('partial:')?'reviewed':state);
  if(detail&&!stripDone)text('opticalDetail',detail);
  if(stage==='Apply'&&['done','skipped','failed'].includes(state)&&!stripDone&&!job)finishStrip(detail||'',state==='failed');
 }
@@ -608,14 +620,15 @@ function overloadCard(d){
  const metrics=Object.entries(d.metrics||{}).map(([k,v])=>(OVERLOAD_METRICS.get(k)||k)+'：'+overloadValue(v)).join('　·　');
  if(metrics)line(c,metrics);
  if(d.violations?.length){const ul=el('ul');for(const v of d.violations)ul.append(el('li','',overloadViolation(v)));c.append(ul);}
- line(c,'原稿未改动。','ok');
+ const state=line(c,'原稿未改动。','ok');
  const options=(d.options||[]).some(o=>o.id==='cancel')?d.options:[...(d.options||[]),{id:'cancel',label:'取消',detail:'保持原样'}];
  for(const o of options){
   const b=btn('',async()=>{
    if(o.id==='cancel'){try{await request('overload_resolve',{id:d.id,option:'cancel'});}catch{}return c.remove();}
    const r=await request('overload_resolve',{id:d.id,option:o.id}),follow=r.followUpPrompt;
    const draft=!!$('ask').value.trim();
-   opts.replaceWith(el('small','ok','已选择「'+o.label+'」。'+(r.message||'')+(follow&&draft?' 输入框有未发送内容，后续指令未自动发送：'+follow:'')));
+   state.textContent=follow?(draft?'后续指令待发送。':'已生成后续指令并交给对话。'):(r.message||'已处理。');
+   opts.replaceWith(el('small','ok','已选择「'+o.label+'」。'+(follow&&draft?' 输入框有未发送内容，后续指令未自动发送：'+follow:'')));
    if(follow&&!draft){$('ask').value=follow;resize();dispatch('send');}
   });
   b.append(el('strong','',o.label),el('small','',overloadDetail(o)));opts.append(b);
@@ -708,6 +721,7 @@ async function push({payload:p}){
  if(p.event==='revision'){
   text('filename',p.data.name);
   if(following)invoke('dock',{mode:'split',title:p.data.name}).catch(e=>notice(e,true));
+  if(!running)request('status').then(updateStatus).catch(e=>notice(e,true));
  }
  if(p.event==='docking')refreshDock(p.data);
  if(p.event==='warning')notice(p.data,true);
@@ -795,7 +809,7 @@ async function init(){
   if(/\.(png|jpe?g)$/i.test(path)){imagePath=path;renderRefs();return;}
   if(/\.xlsx$/i.test(path)){workbookDialog(null,path).catch(e=>notice(e,true));return;}
   if(!/\.pptx$/i.test(path))return notice('请拖入 .pptx、.xlsx、PNG 或 JPG。',true);
-  working=true;try{await load('open',path,true);}catch(e){notice(e,true);updateStatus(await request('status'));}finally{working=false;}
+  working=true;try{await load('open',path);}catch(e){notice(e,true);updateStatus(await request('status'));}finally{working=false;}
  });
  updateStatus(await request('status'));await refreshStyles();defaults();updateMode();following=$('split').checked;resetInputs();
  if(status.bound)await load('reconnect');

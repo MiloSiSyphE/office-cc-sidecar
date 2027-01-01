@@ -23,7 +23,7 @@ internal static class OpticalHost
             dynamic sh = slide.Shapes[i];
             int type = (int)sh.Type;
             string kind = "shape";
-            double font = 0; int chars = 0;
+            double font = 0; int chars = 0; bool mixedFonts = false;
             try
             {
                 if (type == 14)
@@ -38,14 +38,24 @@ internal static class OpticalHost
                 if (sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0)
                 {
                     dynamic range = sh.TextFrame.TextRange;
-                    chars = ((string)range.Text).Length;
-                    font = (double)range.Font.Size;
-                    if (font <= 0) font = (double)range.Runs[1].Font.Size; // mixed sizes report <=0; use the first run
+                    string text = (string)range.Text;
+                    chars = PlanOps.CountText(text);
+                    if (chars > 0)
+                    {
+                        font = (double)range.Font.Size;
+                        mixedFonts = !double.IsFinite(font) || font <= 0;
+                        if (mixedFonts)
+                        {
+                            int first = 0;
+                            while (PlanOps.IsTextBreak(text[first])) first++;
+                            font = (double)range.Characters(first + 1, 1).Font.Size;
+                        }
+                    }
                 }
             }
             catch (COMException) { }
             bool locked = type == 6 || Math.Abs((double)sh.Rotation) > 0.01;
-            boxes.Add(new ShapeBox((int)sh.Id, kind, (double)sh.Left, (double)sh.Top, (double)sh.Width, (double)sh.Height, font, chars, locked));
+            boxes.Add(new ShapeBox((int)sh.Id, kind, (double)sh.Left, (double)sh.Top, (double)sh.Width, (double)sh.Height, font, chars, locked, mixedFonts));
         }
         return new Slide2D((double)doc.PageSetup.SlideWidth, (double)doc.PageSetup.SlideHeight, boxes);
     }
@@ -115,7 +125,14 @@ internal static class OpticalHost
                 if ((int)sh.Type == 6 || Math.Abs((double)sh.Rotation) > 0.01)
                     throw new IOException($"对象 #{m.Id} 为固定对象，未写入。");
                 double font = 0;
-                try { if (sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0) font = (double)sh.TextFrame.TextRange.Font.Size; } catch (COMException) { }
+                if (m.FontPt > 0)
+                {
+                    if (sh.HasTextFrame == 0 || sh.TextFrame.HasText == 0)
+                        throw new IOException($"对象 #{m.Id} 已无文本，未写入。");
+                    font = (double)sh.TextFrame.TextRange.Font.Size;
+                    if (!double.IsFinite(font) || font <= 0 || m.FontPt > font + 0.005)
+                        throw new IOException($"对象 #{m.Id} 的字号已变化或使用混合字号，未写入。");
+                }
                 targets.Add((m, sh, new[] { (double)sh.Left, (double)sh.Top, (double)sh.Width, (double)sh.Height }, font));
             }
             int done = 0;

@@ -352,10 +352,10 @@ internal static class StyleChecks
         Dist Sure(double p10, double p50) => new(p50, 1, p10, p50, p50 + 1, 20, 0.9);
         var c = StyleConstraints.From(Make(("marginLeft", Sure(50, 54)), ("marginTop", Sure(1, 5)), ("marginRight", Sure(300, 400)), ("bodyFontPt", Sure(15.6, 18)), ("objectGap", Sure(9, 12)), ("lineSpacing", Sure(1, 1.25))), 960, 540);
         Check(Near(c.MarginLeft, 54) && Near(c.MarginTop, 10.8) && Near(c.MarginRight, 144) && Near(c.MarginBottom, 540 * 0.06), "margins come from p50, clamped to 2%-15% of the slide");
-        Check(c.MinFontPt == 15 && Near(c.MinGap, 9) && Near(c.LineSpacing, 1.25), "font floor, gap and line spacing");
+        Check(c.MinFontPt == 11 && Near(c.MinGap, 9) && Near(c.LineSpacing, 1.25), "font floor, gap and line spacing");
         var edge = StyleConstraints.From(Make(("bodyFontPt", Sure(30, 32)), ("objectGap", Sure(1, 3)), ("lineSpacing", Sure(1, 1.9))), 960, 540);
         var tiny = StyleConstraints.From(Make(("bodyFontPt", Sure(8, 9)), ("objectGap", Sure(40, 50)), ("lineSpacing", Sure(0.7, 0.8))), 960, 540);
-        Check(edge.MinFontPt == 18 && edge.MinGap == 2 && edge.LineSpacing == 1.6 && tiny.MinFontPt == 10 && tiny.MinGap == 24 && tiny.LineSpacing == 1.0, "clamps: font floor 10-18, gap 2-24, spacing 1.0-1.6");
+        Check(edge.MinFontPt == 11 && edge.MinGap == 2 && edge.LineSpacing == 1.6 && tiny.MinFontPt == 10 && tiny.MinGap == 24 && tiny.LineSpacing == 1.0, "clamps: font floor 10-11, gap 2-24, spacing 1.0-1.6");
         var weak = StyleConstraints.From(Make(("marginLeft", new Dist(54, 1, 50, 54, 58, 2, 0.2)), ("bodyFontPt", new Dist(18, 1, 17, 18, 19, 2, 0.2))), 960, 540);
         Check(weak == Constraints.Default(960, 540), "low-confidence metrics fall back to defaults");
     }

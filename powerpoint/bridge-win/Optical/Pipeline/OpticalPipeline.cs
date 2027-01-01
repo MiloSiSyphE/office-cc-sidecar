@@ -13,7 +13,7 @@ internal sealed record CriticRoundIssue(int Round, int? Id, string Reason);
 internal sealed record CriticFormatIssue(int Round, int Attempt, string Reason);
 
 internal sealed record OpticalRequest(int SlideIndex, bool OriginalReadOnly, bool ConsentUpload, Constraints? Constraints = null, int MaxCriticRounds = 3,
-    IReadOnlySet<int>? SelectedIds = null, bool PreviewOnly = false);
+    IReadOnlySet<int>? SelectedIds = null, bool PreviewOnly = false, Slide2D? LiveBaseline = null);
 
 /// <summary>
 /// Deep Pass orchestration: shadow clone -> geometry solve -> visual review -> one-shot apply.
@@ -37,7 +37,16 @@ internal sealed class OpticalPipeline(
         {
             Step(stage, "running");
             shadow = cloner.Clone(ct);
-            var original = PlanOps.LockOutside(ShadowDeck.ReadSlide(shadow, req.SlideIndex), req.SelectedIds);
+            var original = ShadowDeck.ReadSlide(shadow, req.SlideIndex);
+            if (req.LiveBaseline is { } live)
+            {
+                // OOXML text can inherit size from a layout, master or theme. Use
+                // the captured Office sizes and compare that live baseline again at apply.
+                if (!PlanOps.SameSlide(original, live, compareFonts: false))
+                    return StaleAt(stage);
+                original = live;
+            }
+            original = PlanOps.LockOutside(original, req.SelectedIds);
             Step(stage, "done");
             ct.ThrowIfCancellationRequested();
 
@@ -64,7 +73,7 @@ internal sealed class OpticalPipeline(
             {
                 Step(stage, "running");
                 (plan, visual) = ReviewLoop(shadow, original, limits, plan, req, ct, ref rounds, ref review);
-                Step(stage, visual == "reviewed" ? "done" : "skipped", visual);
+                Step(stage, visual == "reviewed" || visual.StartsWith("partial:") ? "done" : "skipped", visual);
             }
 
             stage = OpticalStage.Apply;
@@ -76,10 +85,7 @@ internal sealed class OpticalPipeline(
             Step(stage, "running");
             ct.ThrowIfCancellationRequested();
             if (isStale() || !PlanOps.SameSlide(original, readLive()))
-            {
-                Step(stage, "failed", "stale");
-                return new OpticalOutcome(OpticalOutcomeKind.Stale, visual, plan, null, rounds, "演算期间绑定或当前页已变化，已放弃写入。", Review: review);
-            }
+                return StaleAt(stage, visual, plan);
             if (req.PreviewOnly)
             {
                 Step(stage, "skipped", "preview");
@@ -114,6 +120,12 @@ internal sealed class OpticalPipeline(
         finally
         {
             if (shadow != null) try { File.Delete(shadow); } catch (IOException) { }
+        }
+
+        OpticalOutcome StaleAt(OpticalStage at, string visual = "", Plan? plan = null)
+        {
+            Step(at, "failed", "stale");
+            return new OpticalOutcome(OpticalOutcomeKind.Stale, visual, plan, null, rounds, "演算期间绑定或当前页已变化，已放弃写入。", Review: review);
         }
     }
 
@@ -188,7 +200,7 @@ internal sealed class OpticalPipeline(
                 review = review with { StopReason = "round_limit" };
                 return (plan, partial);
             }
-            var next = LayoutSolver.Core(current, limits, new SolverOptions(), verdict.Hints, buildCard: false);
+            var next = LayoutSolver.Core(current, limits, new SolverOptions(), verdict.Hints, buildCard: false, alignmentBaseline: original);
             Record(rounds, next.DroppedHints);
             if (!next.Solved || next.Plan.Moves.Count == 0)
             {
