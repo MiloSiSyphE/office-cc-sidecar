@@ -1084,6 +1084,9 @@ try {
   const initialReplies = (await calls('chat_permission')).length
   await input.fill('生成完整周报，并画一张仅含净成交额的折线图。')
   await button('发送').click()
+  const missingChart='Expected one drawing named 旧趋势, found 0. Check list_charts and assign a unique name.'
+  const reportTarget={sheet:'周报',range:'A1:E13',chart_name:'趋势',expected_series:['净成交额']}
+  const wrongChartTarget={...reportTarget,chart_name:'旧趋势'}
   const reportSequence = [
     ['read_range',{sheet:'明细',range:'A1:E100'}],
     ['read_range',{sheet:'明细',range:'A101:E145'}],
@@ -1091,29 +1094,40 @@ try {
     ['batch_write',{sheet:'周报',blocks:[{start_cell:'A1'},{start_cell:'A2'}]}],
     ['batch_format',{sheet:'周报',formats:[{range:'A1:E1'},{range:'B2:E13'}]}],
     ['create_chart',{source_sheet:'周报',source_range:'A1:E13',dest_sheet:'周报',dest_range:'G1:O15',series_names:['净成交额']}],
-    ['verify_report',{sheet:'周报',range:'A2:E13',chart_name:'趋势',expected_series:['净成交额']}],
-    ['verify_report',{sheet:'周报',range:'A1:E13',chart_name:'趋势',expected_series:['净成交额']}],
+    ['verify_report',{...reportTarget,range:'A2:E13'},JSON.stringify({ok:false,errors:['Expected one matching value-column header for 净成交额, found 0.']})],
+    ['verify_report',wrongChartTarget,[{type:'text',text:missingChart}],true],
+    ['verify_report',reportTarget,JSON.stringify({ok:true,chartVerified:true})],
   ]
-  for(const [index,[name,args]] of reportSequence.entries()) {
-    const id='weekly-'+index
+  const completeReportTool=async(id,name,args,content='ok',isError=false)=>{
     await chat({type:'assistant',message:{content:[{type:'tool_use',id,name:'mcp__excel-live__'+name,input:args}]}})
     await page.getByText('正在执行').waitFor()
     assert.equal(await page.locator('.approval').count(),0)
-    const content=index===6 ? JSON.stringify({ok:false,errors:['Expected one matching value-column header for 净成交额, found 0.']})
-      : index===7 ? JSON.stringify({ok:true,chartVerified:true}) : 'ok'
-    await chat({type:'user',message:{content:[{type:'tool_result',tool_use_id:id,content}]}})
+    await chat({type:'user',message:{content:[{type:'tool_result',tool_use_id:id,content,is_error:isError}]}})
   }
+  for(const [index,args] of reportSequence.entries()) await completeReportTool('weekly-'+index,...args)
   await chat({type:'result',subtype:'success',result:'周报和图表已完成。'})
   await page.getByText('周报和图表已完成。').waitFor()
   assert.equal((await calls('chat_permission')).length,initialReplies)
   assert.equal(await page.locator('.turn-review').count(),0)
-  await page.getByText('分析过程 · 8 次工具调用').click()
+  const reportTurn=page.locator('.chat-turn').last()
+  assert.equal(await reportTurn.locator('.progress-detail summary small').count(),0)
+  await page.getByText('分析过程 · 9 次工具调用').click()
   await page.getByText(/找不到列名「净成交额」/).waitFor()
+  await reportTurn.locator('.progress-detail [data-state="failed"]').getByText(/未找到名为「旧趋势」的图表/).waitFor()
   await page.getByText('批量设置格式 周报 · 2 个区域').waitFor()
   await page.getByText('创建图表 周报!A1:E13 → 周报!G1:O15 · 净成交额').waitFor()
   await screenshot('weekly-report')
   await page.getByText('读取单元格 · 2 次').click()
   await page.getByText('读取单元格 明细!A101:E145').waitFor()
+  await input.fill('核对旧趋势图。')
+  await button('发送').click()
+  await completeReportTool('chart-unresolved','verify_report',wrongChartTarget,[{type:'text',text:missingChart}],true)
+  await chat({type:'result',subtype:'success',result:'请确认这张图表。'})
+  const unresolved=page.locator('.chat-turn').last()
+  const chartReview=unresolved.getByRole('region',{name:'待核对项'})
+  await chartReview.getByText('未找到名为「旧趋势」的图表（找到 0 个）。请核对图表名称。').waitFor()
+  assert.match(await unresolved.locator('.progress-detail summary small').innerText(),/1 次失败/)
+  assert.doesNotMatch(await unresolved.textContent(),/Expected one drawing named/)
   await button('新对话').click()
   await button('确认继续').click()
   await page.getByText('想从这张表里了解什么？').waitFor()

@@ -2,7 +2,7 @@ import { tr, systemText } from './i18n'
 import type { TaskMode } from './references'
 import type { Status } from './selection'
 import type { Report as ImportReport } from './components/WorkbookImport'
-import { batchPreview, dashboardImpact, progressKind, readBatch, verificationHeaderError, readDashboard, readPlan, readVerification, type DashboardResult, type BatchResult, type Plan, type ProgressKind } from './task-progress'
+import { batchPreview, briefToolError, chartLookupError, dashboardImpact, progressKind, readBatch, readDashboard, readPlan, readVerification, verificationHeaderError, verificationNotice, type DashboardResult, type BatchResult, type Plan, type ProgressKind } from './task-progress'
 type Json = Record<string, unknown>
 const obj = (v: unknown): Json => v && typeof v === 'object' ? v as Json : {}
 const str = (v: unknown) => typeof v === 'string' ? v : ''
@@ -222,22 +222,29 @@ export function describePermission(permission:Permission) {
 // retaining cell contents, raw tool input or rebuilding a conversation.
 export const displayLabel=(t:Tool)=>tr(t.label,t.labelEn??t.label)
 export const displayScope=(t:Tool)=>tr(t.scope,t.scopeEn??t.scope)
-type VerifyTarget = {sheet:string; range:string; chart:string; series:string[]; formulas:string[]}
+type VerifyTarget = {sheet:string; range:string; chartSheet:string; chartName:string; series:string[]; formulas:string[]}
 function verifyTarget(input:Json):VerifyTarget|undefined {
-  const normalize=(v:unknown)=>str(v).trim().toLowerCase()
+  const normalize=(v:unknown)=>str(v).toLowerCase()
   const sheet=normalize(input.sheet),range=normalize(input.range).replaceAll('$','')
-  const name=normalize(input.chart_name)
+  const chartName=normalize(input.chart_name)
   if (!sheet || !range) return
-  const chart=name ? JSON.stringify([normalize(input.chart_sheet)||sheet,name]) : ''
+  const chartSheet=chartName ? normalize(input.chart_sheet)||sheet : ''
   const names=(v:unknown)=>Array.isArray(v)?v.map(normalize).filter(Boolean):[]
-  return {sheet,range,chart,series:names(input.expected_series),formulas:names(input.formula_columns)}
+  return {sheet,range,chartSheet,chartName,series:names(input.expected_series),formulas:names(input.formula_columns)}
 }
 
 function resolvesVerification(previous:Tool, later:Tool) {
   const a=previous.verify,b=later.verify
-  if (!a || !b || !later.check?.ok || a.sheet!==b.sheet || a.chart!==b.chart) return false
-  const headerFailure=previous.check?.headerOnly ?? verificationHeaderError.test(previous.error ?? '')
-  if (a.range!==b.range && !headerFailure) return false
+  if (!a || !b || later.state!=='done' || !later.check?.ok || a.sheet!==b.sheet || a.chartSheet!==b.chartSheet) return false
+  const lookupFailure=previous.check?.chartLookupOnly ?? chartLookupError.test(previous.error ?? '')
+  if (lookupFailure) {
+    // A lookup failure never established a chart identity. A corrected name
+    // still needs a verified chart and the same source scope.
+    if (!a.chartName || !b.chartName || a.range!==b.range || !later.check.chartVerified) return false
+  } else {
+    const headerFailure=previous.check?.headerOnly ?? verificationHeaderError.test(previous.error ?? '')
+    if (a.chartName!==b.chartName || a.range!==b.range && !headerFailure) return false
+  }
   const sameSeries=a.series.length===b.series.length && a.series.every((name,i)=>name===b.series[i])
   return (!a.series.length || sameSeries && later.check.chartVerified) && a.formulas.every(col=>b.formulas.includes(col))
 }
@@ -290,16 +297,10 @@ export function resultError(packet:Json) {
 
 // Apply only to local status/error fields, never to a prompt or an answer.
 export function chatNotice(value:string) {
+  const verification=verificationNotice(value)
+  if (verification) return verification
   const cli=cliConnectionIssue(value)
   if (cli) return cli.message
-  const header=verificationHeaderError.exec(value)
-  if (header) {
-    const name=header[1] ?? header[4], count=Number(header[2] ?? header[3])
-    return count===0 ? tr(`找不到列名「${name}」。请检查所选范围是否包含表头，以及列名是否一致。`,
-      `Column “${name}” was not found. Check that the range includes the header row and that the name matches.`)
-      : tr(`列名「${name}」出现了 ${count} 次。请使用唯一的列名后重新核对。`,
-        `Column “${name}” appears ${count} times. Use a unique column name and verify again.`)
-  }
   switch(value){
     case '对话已中断，请先核对工作簿的实际状态。':return tr(value,'Chat interrupted. Check the workbook before continuing.')
     case 'Claude Code 未完成本次请求。':return tr(value,'Claude Code did not complete this request.')
@@ -371,7 +372,7 @@ export function updateTurn(turn:Turn, packet:Json, stopping=false):Turn {
     let tools = turn.tools
     for (const b of items(obj(packet.message).content)) {
       if (b.type !== 'tool_result') continue
-      const error = b.is_error ? (str(b.content) || str(items(b.content)[0]?.text)).slice(0,300) : undefined
+      const error = b.is_error ? briefToolError(str(b.content) || str(items(b.content)[0]?.text)) : undefined
       tools = tools.map(t=>{
         if (t.id!==b.tool_use_id) return t
         const plan=t.kind==='plan_task' && !b.is_error ? readPlan(b.content) : undefined
