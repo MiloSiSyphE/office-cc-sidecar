@@ -54,7 +54,7 @@ window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name
  case 'style_rename':styles.items.find(x=>x.id===args.id).name=args.name;return snap();
  case 'style_delete':styles.items=styles.items.filter(x=>x.id!==args.id);if(styles.active===args.id)styles.active=null;return snap();
  case 'style_rollback':styles.items.find(x=>x.id===args.id).version=args.version;return snap();
- case 'style_apply_fast':info.undo=1;return {moved:7,profile:styles.items.find(x=>x.id===styles.active).name,message:'已微调 7 个对象。'};
+ case 'style_apply_fast':info.undo=1;return {moved:7,profile:styles.items.find(x=>x.id===styles.active)?.name||null,message:'已微调 7 个对象。'};
  case 'optical_prepare':return prepare;
  case 'optical_run':return new Promise(r=>window.finishOptical=r);
  case 'optical_cancel':return {cancelled:true};
@@ -209,22 +209,53 @@ with sync_playwright() as p:
  def settled():page.wait_for_function("!document.querySelector('#absorb').disabled")
  quick=page.locator('#quick')
  assert quick.get_attribute('role')=='toolbar' and quick.get_attribute('aria-label')
- assert page.locator('#quick>button').evaluate_all('els=>els.map(x=>x.textContent.trim())')==['吸收样式','应用样式·快速','高级光学对齐','未选样式']
+ assert page.locator('#quick>button').evaluate_all('els=>els.map(x=>x.textContent.trim())')==['学习风格','一键对齐','智能美化','默认风格']
  q,a=quick.bounding_box(),page.locator('#ask').bounding_box()
  assert q['y']+q['height']<=a['y'] and q['x']>=0 and q['x']+q['width']<=438 and q['height']<=44,(q,a)
  assert page.locator('#profileChip').get_attribute('aria-expanded')=='false'
  # disabled states: unbound, then a working copy without a style
  assert disabled('absorb','applyFast','opticalBtn','profileChip')==[False,True,True,False]
  click('attach');page.wait_for_function("!document.querySelector('#opticalBtn').disabled")
- assert disabled('absorb','applyFast','opticalBtn')==[False,True,False]
- assert '样式' in page.locator('#applyFast').get_attribute('title')
- # absorb: a cancelled picker sends nothing, a real pick sends every path once
- click('absorb');page.wait_for_function("pickerCalls.length===1");settled()
+ assert disabled('absorb','applyFast','opticalBtn')==[False,False,False]
+ assert '风格' in page.locator('#applyFast').get_attribute('title')
+ assert all(term in page.locator('#absorb').get_attribute('title') for term in ['1–5','PPT','配色','字体','版式'])
+ guide=page.locator('#ready')
+ assert guide.locator('#readySteps li').count()==3 and guide.locator('#scenarios button').count()==4
+ assert 'Alt + L' in guide.inner_text() and '回退上轮' in guide.inner_text()
+ assert page.locator('#source option').evaluate_all('els=>els.map(x=>[x.value,x.textContent])')[1:]==[
+     ['excel_pair','附带可编辑源表 + 图表'],['chart_create','仅生成原生图表'],['excel_chart','用当前选中表格画图']]
+ click('profileMenu');page.locator('#profileMenu').get_by_text('导入参考 PPT 学习风格，或直接使用内置规范对齐').wait_for()
+ page.keyboard.press('Escape')
+ assert '已选中 4 个对象' in page.locator('#selectionHint').inner_text()
+ selected=page.evaluate('slide');whole={**selected,'shapes':[]}
+ emit('selection',{**selected,'shapes':selected['shapes'][:1]})
+ assert '已选中 1 个对象' in page.locator('#selectionHint').inner_text()
+ emit('selection',whole)
+ assert page.locator('#selectionHint').is_hidden() and page.locator('#applyFast').inner_text()=='一键对齐'
+ page.locator('#scenarioAlign').click();page.locator('#notice').get_by_text('请先在 PowerPoint 选中要对齐的对象。').wait_for()
+ assert count('style_apply_fast')==0
+ click('applyFast');assert got('style_apply_fast',dict(scope='slide',selectedIds=[],slideId=257,bindingId='work'))
+ settled();emit('selection',selected)
+ page.locator('#scenarioAlign').click();assert got('style_apply_fast',dict(scope='selection',selectedIds=[4,6,8,10],slideId=257,bindingId='work'))
+ settled();page.locator('#scenarioRefine').click()
+ assert '整理当前页的版面层次' in page.locator('#ask').input_value()
+ page.locator('#scenarioChart').click()
+ assert '整理当前页' in page.locator('#ask').input_value() and '画一张对比图' in page.locator('#ask').input_value()
+ assert count('chat')==0
+ page.locator('#ask').fill('')
+ # Each visible control fits the composer at its smallest supported width.
+ for width,height in [(355,455),(390,655),(440,785)]:
+    page.set_viewport_size({'width':width,'height':height})
+    assert page.locator('.compose').evaluate('e=>e.scrollWidth<=e.clientWidth+1 && document.querySelector("#selection").getBoundingClientRect().bottom<=document.querySelector("#quick").getBoundingClientRect().top')
+    assert guide.locator('#scenarios').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+ page.set_viewport_size({'width':438,'height':785})
+ # A cancelled picker sends nothing; a real pick sends every path once.
+ page.locator('#scenarioLearn').click();page.wait_for_function("pickerCalls.length===1");settled()
  assert count('style_absorb')==0
  refs3=['C:/参考/A.pptx','C:/参考/B.pptx','C:/参考/C.pptx']
  page.evaluate("([p,n])=>{manyPaths=p;styleName=n}",[refs3,'<img src=x onerror="window.pwned=1">周报'])
- click('absorb')
- card=page.locator('.card[aria-label="吸收样式"]').first
+ page.locator('#absorb').click()
+ card=page.locator('.card[aria-label="学习风格"]').first
  card.get_by_text('已保存样式').wait_for()
  assert page.evaluate('pickerCalls')==['pptx_multi','pptx_multi'] and got('style_absorb',{'paths':refs3}) and count('style_absorb')==1
  text=card.inner_text()
@@ -237,12 +268,12 @@ with sync_playwright() as p:
  assert page.locator('#profileName').inner_text()=='<img src=x onerror="window.pwned=1">周报 v1'
  assert page.locator('img').count()==0 and page.evaluate('window.pwned')is None
  page.evaluate("llm=false;styleName='备用样式'");click('absorb')
- second=page.locator('.card[aria-label="吸收样式"]').nth(1);second.get_by_text('已保存样式').wait_for()
+ second=page.locator('.card[aria-label="学习风格"]').nth(1);second.get_by_text('已保存样式').wait_for()
  assert '语义综合未执行' in second.inner_text() and '本机 Claude Code 未登录' in second.inner_text()
  assert second.get_by_role('button',name='设为当前样式').count()==1 and page.locator('#profileName').inner_text().endswith('周报 v1')
  shot('absorb')
  # fast apply refreshes status so the rollback button can light up
- assert page.locator('#applyFast').inner_text()=='对齐选中 (4)' and page.locator('#opticalBtn').inner_text()=='光学优化选中 (4)'
+ assert page.locator('#applyFast').inner_text()=='对齐选中 (4)' and page.locator('#opticalBtn').inner_text()=='美化选中 (4)'
  selected_args=dict(scope='selection',selectedIds=[4,6,8,10],slideId=257,bindingId='work')
  whole_args=dict(scope='slide',selectedIds=[],slideId=257,bindingId='work')
  click('applyFast');page.get_by_text('已微调 7 个对象 ·').wait_for()
@@ -268,8 +299,8 @@ with sync_playwright() as p:
  page.wait_for_function("document.getElementById('profileName').textContent==='终稿样式 v1'")
  click('profileMenu');menu.get_by_label('删除「终稿样式」').click();accept()
  assert got('style_delete',{'id':'s2'})
- page.wait_for_function("document.getElementById('profileName').textContent==='未选样式'")
- assert page.locator('#applyFast').is_disabled()
+ page.wait_for_function("document.getElementById('profileName').textContent==='默认风格'")
+ assert page.locator('#applyFast').is_enabled()
  click('profileMenu');menu.locator('.styleRow').first.locator('button').first.click()
  page.wait_for_function("!document.querySelector('#applyFast').disabled")
  # a running turn locks the toolbar
@@ -291,7 +322,8 @@ with sync_playwright() as p:
  click('optical');dlg.wait_for();page.locator('#opticalDlg button[value=yes]').click()
  assert got('optical_run',{**selected_args,'consentUpload':False,'previewOnly':True})
  strip=page.locator('#opticalStrip');strip.wait_for()
- assert stages()==[['影子克隆','pending','等待'],['几何求解','pending','等待'],['视觉评审','pending','等待'],['应用画布','pending','等待']]
+ assert page.locator('#stages li').evaluate_all('els=>els.map(x=>x.dataset.stage)')==['ShadowClone','GeometrySolve','VisualReview','Apply']
+ assert stages()==[['准备安全副本','pending','等待'],['优化版面位置','pending','等待'],['检查视觉观感','pending','等待'],['写入画布','pending','等待']]
  assert '仅本地几何' in page.locator('#opticalLabel').inner_text()
  assert disabled('absorb','applyFast','opticalBtn','profileChip')==[True,True,True,True]
  chats=count('chat');page.locator('#ask').fill('运行期间不应发送');page.locator('#ask').press('Enter');page.wait_for_timeout(150)
@@ -299,7 +331,7 @@ with sync_playwright() as p:
  for event in [('ShadowClone','running',''),('ShadowClone','done',''),('GeometrySolve','running',''),('GeometrySolve','done','无重叠，4 处移动'),('VisualReview','skipped','未授权上传，已跳过视觉评审')]:
     emit('optical',dict(stage=event[0],state=event[1],detail=event[2]))
  page.wait_for_function("document.querySelector('[data-stage=VisualReview]').dataset.state==='skipped'")
- assert stages()==[['影子克隆','done','完成'],['几何求解','done','完成'],['视觉评审','skipped','已跳过'],['应用画布','pending','等待']]
+ assert stages()==[['准备安全副本','done','完成'],['优化版面位置','done','完成'],['检查视觉观感','skipped','已跳过'],['写入画布','pending','等待']]
  assert '已跳过视觉评审' in page.locator('#opticalDetail').inner_text()
  emit('optical',dict(stage='Apply',state='skipped',detail='preview'))
  def finish_preview(plan_id, scope='selection', visual='reviewed'):
@@ -330,7 +362,7 @@ with sync_playwright() as p:
  click('optical');dlg.wait_for();assert not page.locator('#consentUpload').is_checked();page.locator('#opticalDlg button[value=cancel]').click()
  # Selection labels and whole-slide previews follow the canvas even when automatic reference capture is off.
  page.evaluate("document.getElementById('auto').checked=false;events.bridge({payload:{event:'selection',data:{...slide,shapes:[]}}})")
- assert page.locator('#applyFast').inner_text()=='应用样式·快速' and page.locator('#opticalBtn').inner_text()=='高级光学对齐'
+ assert page.locator('#applyFast').inner_text()=='一键对齐' and page.locator('#opticalBtn').inner_text()=='智能美化'
  click('optical');dlg.wait_for();page.locator('#opticalDlg button[value=yes]').click()
  assert got('optical_run',{**whole_args,'consentUpload':False,'previewOnly':True})
  finish_preview('apply-me','slide')

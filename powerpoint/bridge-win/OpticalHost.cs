@@ -23,7 +23,8 @@ internal static class OpticalHost
             dynamic sh = slide.Shapes[i];
             int type = (int)sh.Type;
             string kind = "shape";
-            double font = 0; int chars = 0; bool mixedFonts = false;
+            double width = (double)sh.Width, height = (double)sh.Height;
+            double font = 0, textHeight = 0; int chars = 0, lines = 1; bool mixedFonts = false;
             try
             {
                 if (type == 14)
@@ -42,6 +43,9 @@ internal static class OpticalHost
                     chars = PlanOps.CountText(text);
                     if (chars > 0)
                     {
+                        lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Count(PlanOps.IsTextBreak) + 1;
+                        // If Office cannot measure the laid-out text, retain the existing height.
+                        textHeight = height;
                         font = (double)range.Font.Size;
                         mixedFonts = !double.IsFinite(font) || font <= 0;
                         if (mixedFonts)
@@ -50,12 +54,19 @@ internal static class OpticalHost
                             while (PlanOps.IsTextBreak(text[first])) first++;
                             font = (double)range.Characters(first + 1, 1).Font.Size;
                         }
+                        dynamic frame = sh.TextFrame2;
+                        double bound = (double)frame.TextRange.BoundHeight;
+                        double need = bound + (double)frame.MarginTop + (double)frame.MarginBottom;
+                        if (bound > 0 && double.IsFinite(need) && need > 0) textHeight = need;
                     }
                 }
             }
             catch (COMException) { }
             bool locked = type == 6 || Math.Abs((double)sh.Rotation) > 0.01;
-            boxes.Add(new ShapeBox((int)sh.Id, kind, (double)sh.Left, (double)sh.Top, (double)sh.Width, (double)sh.Height, font, chars, locked, mixedFonts));
+            boxes.Add(new ShapeBox((int)sh.Id, kind, (double)sh.Left, (double)sh.Top, width, height, font, chars, locked, mixedFonts)
+            {
+                TextLineCount = lines, TextMinHeight = textHeight, TextMinWidth = chars > 0 ? width : 0,
+            });
         }
         return new Slide2D((double)doc.PageSetup.SlideWidth, (double)doc.PageSetup.SlideHeight, boxes);
     }

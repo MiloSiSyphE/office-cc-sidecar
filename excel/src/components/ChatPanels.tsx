@@ -83,7 +83,7 @@ export function Sheet({title,close,children,action,busy=false}:{title:string;act
   )
 }
 
-export function Tasks({name,close,choose,context,preferences}:{preferences?:ExcelPreferences;name:Panel;close:()=>void;choose:(text:string,context?:ExcelSelection)=>void;context:ExcelSelection|null}) {
+export function Tasks({name,close,choose,context,preferences,openVba}:{preferences?:ExcelPreferences;name:Panel;close:()=>void;choose:(text:string,context?:ExcelSelection)=>void;context:ExcelSelection|null;openVba:()=>void}) {
   const formatting = name==='格式'
   const options = formatting ? (preferences ? formatTasks(context,preferences) : []) : presets()[name]
   const chart = context?.object && ['chart','chartSheet','pivotChart'].includes(context.object.kind)
@@ -113,6 +113,7 @@ export function Tasks({name,close,choose,context,preferences}:{preferences?:Exce
           </button>
         ))}
       </div>
+      {name === 'Excel 操作' && <button className="vba-action" type="button" onClick={openVba}>{tr('VBA 宏','VBA macros')}<ChevronRight size={14}/></button>}
       {name === 'VBA 宏' && <p className="vba-note">{tr('模块检查可能向 Claude 发送源码。写入或运行前，请先备份工作簿并确认宏的来源。','Inspecting modules may send source code to Claude. Back up the workbook and verify the source of any macro before writing or running it.')}</p>}
     </Sheet>
   )

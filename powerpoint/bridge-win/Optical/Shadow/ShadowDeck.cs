@@ -94,9 +94,11 @@ internal static class ShadowDeck
             if ((int?)nv?.Element(P + "cNvPr")?.Attribute("id") is not int id || xfrm == null) { unresolved++; continue; }
             var off = xfrm.Element(A + "off");
             var ext = xfrm.Element(A + "ext");
-            int chars = el.Element(P + "txBody")?.Descendants(A + "t").Sum(t => PlanOps.CountText(t.Value)) ?? 0;
+            var body = el.Element(P + "txBody");
+            int chars = body?.Descendants(A + "t").Sum(t => PlanOps.CountText(t.Value)) ?? 0;
+            int lines = body == null ? 1 : Math.Max(1, body.Elements(A + "p").Count() + body.Descendants(A + "br").Count());
             bool locked = el.Name.LocalName == "grpSp" || ((long?)xfrm.Attribute("rot") ?? 0) != 0;
-            shapes.Add(new Shape(new ShapeBox(id, Kind(el, ph), Pt(off, "x"), Pt(off, "y"), Pt(ext, "cx"), Pt(ext, "cy"), FontPt(el, chars), chars, locked), el));
+            shapes.Add(new Shape(new ShapeBox(id, Kind(el, ph), Pt(off, "x"), Pt(off, "y"), Pt(ext, "cx"), Pt(ext, "cy"), FontPt(el, chars), chars, locked) { TextLineCount = lines }, el));
         }
         return new Parsed(slidePath, slide, Pt(size, "cx"), Pt(size, "cy"), shapes, unresolved);
     }

@@ -248,7 +248,7 @@ export default function App() {
     }
   }
 
-  const welcome = <Welcome pick={importer.pick} connect={connect} loading={!!importer.progress} blockedReason={layoutBlocked}/>
+  const welcome = <Welcome showGuide={!wide} pick={importer.pick} connect={connect} loading={!!importer.progress} blockedReason={layoutBlocked}/>
   const hint = running ? tr('本轮仅操作固定工作簿','Pinned workbook only') : binding ? tr('写入前请备份工作簿','Back up before editing') : tr('等待选择工作簿','Choose a workbook')
   return (
     <main className={showWorkspace ? 'workspace h-full' : 'h-full'}>

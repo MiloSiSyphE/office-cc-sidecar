@@ -103,12 +103,7 @@ function observe(s,force=false){
  selection=s;
  text('selected',s?.slideId?describe(s):s?.lost?'请选择文稿重新连接':s?.error?'等待 PowerPoint 恢复':'等待选区');
  $('selection').title=s?.shapes?.map(o=>o.name+' #'+o.id).join('\n')||'引用此页 · Alt + L';
- const shapes=s?.shapes||[],one=shapes[0],kind=one?.kind;
- let greeting='想怎么改这一页？',idea='把这一页整理成左右两栏，沿用现有标题样式，保留所有数字。';
- if(s?.total===1&&!shapes.length&&status.empty)idea='做一页季度汇报封面，标题为「经营回顾」，右下角留出日期。';
- if(shapes.length>1){greeting='已选中 '+shapes.length+' 个对象';idea='以第一个为准，把这几个对象按可见底边对齐，再水平等距排开。';}
- else if(one){greeting='已选中'+kind;idea=kind==='图表'?'把这张图改成折线图，保留数据和配色，只在末尾标注数值。':kind==='Excel 表'?'用这张表画一张实际与目标对比图，保留源表，图放在右边。':'把这个标题缩短到 15 个字以内，沿用第一页标题的字体和颜色。';}
- text('greeting',greeting);text('idea','“'+idea+'”');text('lead',status.claude?'可以直接告诉 Claude，例如':'请安装并登录本机 Claude Code，重启侧栏后再发送。');
+
 }
 function renderRefs(){
  const box=$('refs');box.replaceChildren();
@@ -183,7 +178,7 @@ async function load(op,path,keepAttachments=false,key=null){
  const r=await request(op,key?{key}:path?{path}:{});lastPath=r.status.path;
  $('conversation').replaceChildren();hideTweak();clearPreview();show('fastFeedback',false);fastUndoBinding=null;updateStatus(r.status);updateSource(r.excelState??null);
  const n=r.overview.slides.reduce((a,b)=>a+b.count,0);
- status.empty=n===0;text('summary',r.overview.slides.length+' 页　·　'+n+' 个对象　·　'+(status.original?'原件只读':'工作副本'));
+ text('summary',r.overview.slides.length+' 页　·　'+n+' 个对象　·　'+(status.original?'原件只读':'工作副本'));
  if(sameDocument){
   const retained=[];
   for(const ref of refs){
@@ -366,7 +361,17 @@ async function act(id){
  }
  switch(id){
   case 'absorb':return exclusive(absorb);
+  case 'alignSelection':
+   if(!canvasSelection?.shapes?.length)return notice('请先在 PowerPoint 选中要对齐的对象。');
+   return exclusive(applyFast);
   case 'applyFast':return exclusive(applyFast);
+  case 'refineSlide':case 'draftChart':{
+   const ask=$('ask');
+   const draft=id==='refineSlide'?'请整理当前页的版面层次，统一标题、正文和图表的对齐与间距，保留原有文字和数据。先给我看调整建议。':
+    '请用我提供或当前选中的表格数据画一张对比图。先确认类别和要比较的系列，把图放在当前页并保留源数据。';
+   ask.value=[ask.value.trimEnd(),draft].filter(Boolean).join('\n');
+   resize();ask.focus();return;
+  }
   case 'optical':return advanced();
   case 'save':await request('save');return notice('已保存工作副本。');
   case 'split':return dock(true);
@@ -454,14 +459,22 @@ async function exclusive(fn){job=true;renderQuick();try{return await fn();}final
 function renderQuick(){
  const on=activeStyle(),off=busy()?'正在处理，请稍候':'',gone=!status.bound?'请先打开文稿':status.bindingLost?'文稿连接已失效，请重新连接':'';
  const gate=(id,reason,tip)=>{$(id).disabled=!!reason;$(id).title=reason||tip;};
- gate('absorb',off,'选择 1–5 份参考 .pptx，生成并保存样式。'+PRIVACY);
- gate('applyFast',off||gone||(status.original?'原件只读，请先创建工作副本':!on?'请先吸收或选择样式':''),'按当前样式快速对齐，不调用视觉模型');
- gate('opticalBtn',off||gone,'几何求解加视觉评审，耗时较长');
- $('profileChip').disabled=!!off;$('profileChip').title=on?on.name+' · 切换、重命名、删除或回退':'样式库';
- text('profileName',on?on.name+' v'+on.version:'未选样式');
+ const learn='导入 1–5 份参考 PPT，提取配色、字体和版式规范。'+PRIVACY;
+ const edit=off||gone||(status.original?'原件只读，请先创建工作副本':'');
  const count=canvasSelection?.shapes?.length||0;
- text('applyFast',count?`对齐选中 (${count})`:'应用样式·快速');
- text('opticalBtn',count?`光学优化选中 (${count})`:'高级光学对齐');
+ gate('absorb',off,learn);
+ gate('applyFast',edit,'使用当前风格的排版规则对齐选区或整页');
+ gate('opticalBtn',off||gone,'检查版面并生成美化预览');
+ gate('scenarioAlign',edit,count?'对齐当前选区':'请先在 PowerPoint 选中要对齐的对象');
+ gate('scenarioLearn',off,learn);
+ gate('scenarioRefine',off||gone,'填入可编辑的版面调整指令');
+ gate('scenarioChart',off||gone,'填入可编辑的对比图指令');
+ $('profileChip').disabled=!!off;$('profileChip').title=on?on.name+' · 切换、重命名、删除或回退':'风格库';
+ text('profileName',on?on.name+' v'+on.version:'默认风格');
+ text('applyFast',count?`对齐选中 (${count})`:'一键对齐');
+ text('opticalBtn',count?`美化选中 (${count})`:'智能美化');
+ text('selectionHint',count?`已选中 ${count} 个对象。可点下方「对齐选中」或「美化选中」，也可以描述修改要求。`:'');
+ show('selectionHint',count>0&&!gone);
  for(const id of ['previewApply','previewDiscard','fastUndo'])$(id).disabled=busy();
  for(const b of document.querySelectorAll('[data-lock]'))b.disabled=busy();
 }
@@ -476,7 +489,7 @@ function renameRow(row,it){
 }
 function renderStyles(){
  const box=$('profileMenu');box.replaceChildren();
- if(!styles.items.length)box.append(el('small','','样式库为空。点「吸收样式」，从参考文稿生成。'));
+ if(!activeStyle())box.append(el('small','','导入参考 PPT 学习风格，或直接使用内置规范对齐'));
  for(const it of styles.items){
   const row=el('div','styleRow'),pick=btn((it.id===styles.active?'✓ ':'')+it.name+' · v'+it.version+(it.llmSynthesized?'':' · 未语义综合'),()=>styleOp('style_activate',{id:it.id}));
   if(it.id===styles.active)pick.setAttribute('aria-current','true');
@@ -495,8 +508,8 @@ function renderStyles(){
 async function absorb(){
  const paths=await pickMany();
  if(!paths?.length)return;
- const c=card('吸收样式');line(c,PRIVACY);
- const state=line(c,'正在吸收 '+paths.length+' 份参考文稿：'+paths.map(nameOf).join('、')+'…');
+ const c=card('学习风格');line(c,PRIVACY);
+ const state=line(c,'正在学习 '+paths.length+' 份参考文稿：'+paths.map(nameOf).join('、')+'…');
  try{
   const r=await request('style_absorb',{paths});
   await refreshStyles();
@@ -513,7 +526,7 @@ function opticalScope(){
   slideId:canvasSelection?.slideId,bindingId:status.bindingId};
 }
 async function applyFast(){
- if(status.original||!activeStyle())throw Error('请先在工作副本中选择样式。');
+ if(!status.bound||status.bindingLost||status.original)throw Error('请先连接有效的工作副本。');
  const r=await request('style_apply_fast',opticalScope());
  updateStatus(await request('status'));
  if(r.moved){
@@ -619,7 +632,7 @@ async function tweakAnswer(yes){
  }finally{$('tweakYes').disabled=$('tweakNo').disabled=false;}
 }
 const OVERLOAD_METRICS=new Map(Object.entries({boxes:'对象数',textChars:'字数',requiredArea:'所需面积',availableArea:'可用面积',minFontPt:'最小字号'}));
-const OVERLOAD_VIOLATIONS=new Map(Object.entries({overlap:'对象重叠',margin:'超出安全边距',overflow:'内容溢出',font:'字号低于下限',font_too_small:'字号低于下限'}));
+const OVERLOAD_VIOLATIONS=new Map(Object.entries({overlap:'对象重叠',margin:'超出安全边距',overflow:'内容溢出',text_width:'文本框太窄',font:'字号低于下限',font_too_small:'字号低于下限'}));
 function overloadValue(value){
  return value==null?'':typeof value==='object'?JSON.stringify(value):String(value);
 }

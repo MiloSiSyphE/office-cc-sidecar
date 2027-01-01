@@ -10,7 +10,10 @@ internal sealed record ShapeBox(int Id, string Kind, double X, double Y, double 
 {
     public double Right => X + W;
     public double Bottom => Y + H;
-    public bool HasText => FontPt > 0 && TextChars > 0;
+    public bool HasText => TextChars > 0 && (FontPt > 0 || TextMinHeight > 0);
+    public int TextLineCount { get; init; } = 1;
+    public double TextMinHeight { get; init; }
+    public double TextMinWidth { get; init; }
 }
 
 internal sealed record Slide2D(double Width, double Height, IReadOnlyList<ShapeBox> Boxes);

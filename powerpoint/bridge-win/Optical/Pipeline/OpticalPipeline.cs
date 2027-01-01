@@ -53,7 +53,8 @@ internal sealed class OpticalPipeline(
             stage = OpticalStage.GeometrySolve;
             Step(stage, "running");
             var limits = req.Constraints ?? Constraints.Default(original.Width, original.Height);
-            var solved = LayoutSolver.Solve(original, limits, new SolverOptions());
+            var options = new SolverOptions();
+            var solved = LayoutSolver.Solve(original, limits, options);
             if (!solved.Solved)
             {
                 // HITL exit 2: circuit breaker. Nothing has been or will be written to the pinned deck.
@@ -76,6 +77,13 @@ internal sealed class OpticalPipeline(
                 Step(stage, visual == "reviewed" || visual.StartsWith("partial:") ? "done" : "skipped", visual);
             }
 
+            if (Verifier.Check(PlanOps.Apply(original, plan), limits, options.HardMinFontPt).Count > 0)
+            {
+                plan = solved.Plan;
+                visual = "partial:hints_unsatisfied";
+                if (review != null) review = review with { StopReason = "hard_constraints" };
+            }
+
             stage = OpticalStage.Apply;
             if (req.OriginalReadOnly)
             {
@@ -84,7 +92,10 @@ internal sealed class OpticalPipeline(
             }
             Step(stage, "running");
             ct.ThrowIfCancellationRequested();
-            if (isStale() || !PlanOps.SameSlide(original, readLive()))
+            if (isStale()) return StaleAt(stage, visual, plan);
+            var liveBeforeWrite = PlanOps.LockOutside(readLive(), req.SelectedIds);
+            if (!PlanOps.SameSlide(original, liveBeforeWrite) ||
+                Verifier.Check(PlanOps.Apply(liveBeforeWrite, plan), limits, options.HardMinFontPt).Count > 0)
                 return StaleAt(stage, visual, plan);
             if (req.PreviewOnly)
             {

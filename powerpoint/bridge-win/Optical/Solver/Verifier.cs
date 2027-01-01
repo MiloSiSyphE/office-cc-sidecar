@@ -1,35 +1,31 @@
 internal sealed record Violation(string Type, int[] Ids, double Magnitude);
 
-/// <summary>
-/// Independent hard-constraint check, deliberately simple. Used to validate solver output (tests) and by
-/// the solver as the single authority for "solved". Locked shapes and full-bleed backdrops are never
-/// judged: they cannot be moved, and a backdrop legitimately covers everything.
-/// </summary>
+/// <summary>Checks the applied geometry, including overlap with fixed objects and native media.</summary>
 internal static class Verifier
 {
     const double Eps = 0.01;
-    public const double TextInset = 7.2;
+    const double TextInset = 7.2;
 
-    public static bool IsBackdrop(ShapeBox b, Slide2D s) => !b.HasText && b.W * b.H >= 0.8 * s.Width * s.Height;
+    public static bool IsBackdrop(ShapeBox b, Slide2D s) => !b.HasText && b.Kind is "shape" or "picture" &&
+        b.X <= Eps && b.Y <= Eps && b.Right >= s.Width - Eps && b.Bottom >= s.Height - Eps;
     public static bool Immovable(ShapeBox b, Slide2D s) => b.Locked || IsBackdrop(b, s);
 
-    /// <summary>
-    /// Conservative text height: 0.6 em average glyph width, 7.2 pt left/right inset, 3.6 pt top/bottom inset.
-    /// Real glyph metrics are not measured, so this over-estimates narrow Latin text and fits CJK roughly.
-    /// </summary>
-    public static double NeededHeight(int chars, double font, double width, double lineSpacing)
-    {
-        double usable = Math.Max(1, width - 2 * TextInset);
-        int lines = Math.Max(1, (int)Math.Ceiling(chars * 0.6 * font / usable - 1e-9));
-        return lines * font * lineSpacing + TextInset;
-    }
+    public static double NeededWidth(ShapeBox box) => Math.Max(box.TextMinWidth, 2 * TextInset + 0.6 * box.FontPt);
 
-    public static bool Contains(ShapeBox a, ShapeBox b) =>
-        a.X <= b.X + Eps && a.Y <= b.Y + Eps && a.Right >= b.Right - Eps && a.Bottom >= b.Bottom - Eps;
+    // The estimate also covers offline geometry and text without an Office measurement.
+    public static double NeededHeight(ShapeBox box, double lineSpacing)
+    {
+        double usable = Math.Max(1, box.W - 2 * TextInset);
+        double lines = Math.Max(box.TextLineCount, Math.Ceiling(box.TextChars * 0.6 * box.FontPt / usable - 1e-9));
+        return Math.Max(box.TextMinHeight, lines * box.FontPt * lineSpacing + TextInset);
+    }
 
     /// <summary>Negative separation means the rectangles intersect by that many points on their easiest axis.</summary>
     public static double Separation(ShapeBox a, ShapeBox b) =>
         Math.Max(Math.Max(b.X - a.Right, a.X - b.Right), Math.Max(b.Y - a.Bottom, a.Y - b.Bottom));
+
+    public static double Overlap(ShapeBox a, ShapeBox b, Slide2D slide) =>
+        IsBackdrop(a, slide) || IsBackdrop(b, slide) ? 0 : Math.Max(0, -Separation(a, b));
 
     public static IReadOnlyList<Violation> Check(Slide2D s, Constraints c, double hardMinFont)
     {
@@ -37,22 +33,23 @@ internal static class Verifier
         double l = c.MarginLeft, t = c.MarginTop, r = s.Width - c.MarginRight, b = s.Height - c.MarginBottom;
         foreach (var x in s.Boxes)
         {
-            if (Immovable(x, s)) continue;
-            double m = Math.Max(0, l - x.X) + Math.Max(0, t - x.Y) + Math.Max(0, x.Right - r) + Math.Max(0, x.Bottom - b);
-            if (m > Eps) found.Add(new Violation("margin", [x.Id], m));
+            if (!Immovable(x, s))
+            {
+                double m = Math.Max(0, l - x.X) + Math.Max(0, t - x.Y) + Math.Max(0, x.Right - r) + Math.Max(0, x.Bottom - b);
+                if (m > Eps) found.Add(new Violation("margin", [x.Id], m));
+                if (x.HasText && x.FontPt < hardMinFont - Eps) found.Add(new Violation("font", [x.Id], hardMinFont - x.FontPt));
+            }
             if (!x.HasText) continue;
-            if (x.FontPt < hardMinFont - Eps) found.Add(new Violation("font", [x.Id], hardMinFont - x.FontPt));
-            double need = NeededHeight(x.TextChars, x.FontPt, x.W, c.LineSpacing);
-            if (need > x.H + Eps) found.Add(new Violation("overflow", [x.Id], need - x.H));
+            double width = NeededWidth(x), height = NeededHeight(x, c.LineSpacing);
+            if (width > x.W + Eps) found.Add(new Violation("text_width", [x.Id], width - x.W));
+            if (height > x.H + Eps) found.Add(new Violation("overflow", [x.Id], height - x.H));
         }
         for (int i = 0; i < s.Boxes.Count; i++)
             for (int j = i + 1; j < s.Boxes.Count; j++)
             {
                 ShapeBox a = s.Boxes[i], d = s.Boxes[j];
-                if (IsBackdrop(a, s) || IsBackdrop(d, s) || Contains(a, d) || Contains(d, a)) continue;
-                if (a.Locked && d.Locked) continue;
-                double sep = Separation(a, d);
-                if (sep < -Eps) found.Add(new Violation("overlap", [a.Id, d.Id], -sep));
+                double overlap = Overlap(a, d, s);
+                if (overlap > Eps) found.Add(new Violation("overlap", [a.Id, d.Id], overlap));
             }
         return found;
     }

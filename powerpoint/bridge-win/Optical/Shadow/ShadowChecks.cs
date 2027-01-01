@@ -48,7 +48,7 @@ internal static class ShadowChecks
         Expect(body.FontPt == 20, "font falls back to defRPr when runs carry no sz");
         var text = Box(s1, 4);
         Expect(text.Kind == "text" && Near(text, 72, 36, 288, 72) && !text.Locked, "own xfrm wins and a text box stays editable");
-        Expect(text.FontPt == 24 && text.TextChars == PlanOps.CountText("SENTINEL text\v \r\ntail"), "multiline text length matches COM without paragraph and soft breaks");
+        Expect(text.FontPt == 24 && text.TextChars == PlanOps.CountText("SENTINEL text\v \r\ntail") && text.TextLineCount == 3, "multiline text measures paragraph and soft breaks separately from characters");
         var number = Box(s1, 12);
         Expect(Near(number, 516, 378, 168, 21.6), "placeholder missing from the layout inherits from the master by type");
         var picture = Box(s1, 5);

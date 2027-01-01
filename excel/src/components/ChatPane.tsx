@@ -1,6 +1,6 @@
 import { tr, systemText } from '../i18n'
 import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
-import { ArrowUp, ChartColumn, ChevronRight, CodeXml, FileSearch, MessageSquarePlus, ScanLine, Sparkles, Square, Table2, X } from 'lucide-react'
+import { ArrowUp, ChartColumn, ChevronRight, FileSearch, MessageSquarePlus, ScanLine, Sparkles, Square, Table2, X } from 'lucide-react'
 import { objectKinds, type Binding, type ExcelSelection, type Status } from '../selection'
 import type { ExcelPreferences } from '../preferences'
 import { objectTasks } from '../object-tasks'
@@ -13,6 +13,7 @@ import { ReferenceTray, TaskModeControl } from './ReferenceTray'
 import { keyOf, matchMention, mentionText, referenceTitle, roleNames, type Pinned, type TaskMode } from '../references'
 import { chatNotice, cliConnectionIssue, type RewindResult } from '../chat'
 import { RewindDialog } from './RewindDialog'
+import { GettingStartedSteps } from './WorkbookImport'
 import { Approval, Sheet, Tasks, type Panel } from './ChatPanels'
 import { dashboardStatus, workbookKey } from '../dashboard-state'
 import './chat.css'
@@ -126,7 +127,7 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,st
   useLayoutEffect(()=>{
     const node = list.current
     if (node && chat.turns.length && atEnd.current) node.scrollTop = node.scrollHeight
-    if (node && report) node.querySelector('.import-card')?.scrollIntoView({block:'nearest'})
+    if (node && report && chat.turns.length) node.querySelector('.import-card')?.scrollIntoView({block:'nearest'})
   },[chat.turns,chat.permission,!!report])
   useEffect(()=>{
     const node = list.current
@@ -222,14 +223,14 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,st
         const node=e.currentTarget
         atEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48
       }}>
-        {!chat.turns.length && !report && binding.valid && (
-          <div className="greeting">
+        {!chat.turns.length && binding.valid && (
+          <div className={report?'greeting with-report':'greeting'}>
             <div className="hero"><ContextIcon size={19} strokeWidth={1.8}/></div>
             <h3>{object ? tr('想如何处理这个'+objectKinds[object.kind]+'？','What would you like to do with this '+objectKinds[object.kind]+'?') : tr('想从这张表里了解什么？','What would you like to know about this sheet?')}</h3>
-            <p>{object ? tr('选任务或按 Alt+L 固定对象，可连续追问。','Choose a task or press Alt+L to pin the object for follow-ups.') : tr('点击下方选区或按 Alt+L 引用，再输入问题。','Click the selection below or press Alt+L to reference it, then ask a question.')}</p>
+            <GettingStartedSteps bound original={binding.kind==='original'}/>
             <div className="suggestions">
               {shortcuts.map(({icon:Icon,title,hint,prompt,needsRange})=>(
-                <button type="button" key={title} disabled={needsRange && !pinned && !target} onClick={()=>choose(prompt,needsRange && target || undefined)}>
+                <button type="button" key={title} disabled={running || importing || needsRange && !pinned && !target} onClick={()=>choose(prompt,needsRange && target || undefined)}>
                   <Icon size={16}/><span>{title}</span><small>{hint}</small><ChevronRight size={14}/>
                 </button>
               ))}
@@ -314,7 +315,6 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,st
             <button type="button" disabled={!available || running || importing} onClick={()=>openPanel('数据透视表')} aria-label={tr('数据透视表','PivotTables')}><Table2 size={15}/>{tr('透视表','Pivot')}</button>
             <button type="button" disabled={!available || running || importing} onClick={()=>openPanel('图表')}><ChartColumn size={15}/>{tr('图表','Charts')}</button>
             <button type="button" disabled={!available || running || importing} onClick={()=>openPanel('格式')} title={tr('统一表格或图表样式','Format a table or chart')}><Paintbrush size={15}/>{tr('格式','Format')}</button>
-            <button type="button" disabled={!available || running || importing} onClick={()=>openPanel('VBA 宏')} aria-label={tr('VBA 宏','VBA macros')}><CodeXml size={16}/>VBA</button>
             {chat.active ?
               <button className="send" type="button" title={tr('停止生成','Stop generation')} aria-label={tr('停止生成','Stop generation')} disabled={chat.stopping} onClick={chat.stop}>
                 <Square size={12} fill="currentColor"/>
@@ -325,7 +325,7 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,st
           </div>
         </div>
       }
-      {binding.valid && panel && <Tasks preferences={preferences} name={panel} context={panelTarget} close={()=>setPanel(null)} choose={choose}/>}
+      {binding.valid && panel && <Tasks preferences={preferences} name={panel} context={panelTarget} openVba={()=>setPanel('VBA 宏')} close={()=>setPanel(null)} choose={choose}/>}
       {rewinding && last && <RewindDialog turn={last} hasDraft={!!text.trim() || !!quote}
         preview={chat.previewRewind} apply={chat.rewind} done={rewound} close={()=>setRewinding(false)}/>}
       {binding.valid && confirm && <Sheet title={tr('开始新对话？','Start a new chat?')} close={()=>setConfirm(false)}>

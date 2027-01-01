@@ -36,10 +36,19 @@
   </div>
   <div id="ready" hidden>
    <span class="overline" id="summary"></span>
-   <h1 id="greeting">想怎么改这一页？</h1>
-   <p id="lead"></p>
-   <blockquote id="idea"></blockquote>
-   <small>在 PowerPoint 里选中对象后直接描述。<br>按 Alt + L 跨页添加引用，点标签插入 @编号。</small>
+   <h1>想怎么改这一页？</h1>
+   <ol id="readySteps">
+    <li>在 PowerPoint 选中对象，或切到要调整的页面。</li>
+    <li>点下方对齐或美化，也可以直接描述需求。按 <kbd>Alt + L</kbd> 添加跨页引用。</li>
+    <li>美化时先看预览，再应用到画布。也可以用「回退上轮」撤销。</li>
+   </ol>
+   <p id="selectionHint" hidden></p>
+   <div id="scenarios" role="group" aria-label="常用场景">
+    <button id="scenarioAlign" data-do="alignSelection" disabled><strong>对齐当前选中元素</strong><span>快速整理位置</span></button>
+    <button id="scenarioLearn" data-do="absorb"><strong>学习优秀 PPT 风格</strong><span>从参考文稿提炼风格</span></button>
+    <button id="scenarioRefine" data-do="refineSlide"><strong>整理这页版面层次</strong><span>填写版面调整指令</span></button>
+    <button id="scenarioChart" data-do="draftChart"><strong>用表格数据画对比图</strong><span>填写图表创建指令</span></button>
+   </div>
   </div>
  </section>
  <section id="conversation" aria-live="polite"></section>
@@ -47,9 +56,9 @@
 <footer>
  <div class="row meta"><span id="cli"></span><button data-do="rewind" id="undo" data-i="undo-2" disabled>回退上轮</button></div>
  <div id="tweakBar" role="status" hidden><span id="tweakText"></span><button id="tweakYes">更新样式</button><button id="tweakNo">忽略</button></div>
- <div id="opticalStrip" role="status" aria-label="高级光学对齐进度" hidden>
+ <div id="opticalStrip" role="status" aria-label="智能美化进度" hidden>
   <small id="opticalLabel" hidden></small>
-  <ol id="stages"><li data-stage="ShadowClone"><b>影子克隆</b><small></small></li><li data-stage="GeometrySolve"><b>几何求解</b><small></small></li><li data-stage="VisualReview"><b>视觉评审</b><small></small></li><li data-stage="Apply"><b>应用画布</b><small></small></li></ol>
+  <ol id="stages"><li data-stage="ShadowClone"><b>准备安全副本</b><small></small></li><li data-stage="GeometrySolve"><b>优化版面位置</b><small></small></li><li data-stage="VisualReview"><b>检查视觉观感</b><small></small></li><li data-stage="Apply"><b>写入画布</b><small></small></li></ol>
   <div class="row"><small id="opticalDetail"></small><button id="opticalStop">取消</button></div>
  </div>
  <section id="opticalPreview" class="card" aria-labelledby="previewTitle" hidden>
@@ -59,15 +68,15 @@
   <div class="row"><button id="previewApply" class="primary">应用到画布</button><button id="previewDiscard">放弃</button></div>
  </section>
  <div id="fastFeedback" class="row" hidden><span id="fastFeedbackText" role="status"></span><button id="fastUndo">撤销</button></div>
- <div id="quick" role="toolbar" aria-label="快捷样式工具栏">
-  <button data-do="absorb" id="absorb">吸收样式</button>
-  <button data-do="applyFast" id="applyFast">应用样式·快速</button>
-  <button data-do="optical" id="opticalBtn">高级光学对齐</button>
-  <button data-do="profileMenu" id="profileChip" aria-controls="profileMenu" aria-expanded="false"><span id="profileName">未选样式</span><span data-i="chevron-down"></span></button>
-  <aside id="profileMenu" aria-label="样式库" hidden></aside>
- </div>
  <div class="compose">
   <div class="row" id="target" hidden><button data-do="pin" id="selection" title="引用当前选区 · Alt + L"><span data-i="crosshair"></span><span id="selected"></span></button><kbd>Alt L</kbd></div>
+  <div id="quick" role="toolbar" aria-label="快捷样式工具栏">
+   <button data-do="absorb" id="absorb">学习风格</button>
+   <button data-do="applyFast" id="applyFast">一键对齐</button>
+   <button data-do="optical" id="opticalBtn">智能美化</button>
+   <button data-do="profileMenu" id="profileChip" aria-controls="profileMenu" aria-expanded="false"><span id="profileName">默认风格</span><span data-i="chevron-down"></span></button>
+   <aside id="profileMenu" aria-label="样式库" hidden></aside>
+  </div>
   <div id="sourceState" class="row" hidden><span id="sourceStateLabel" role="status"></span>
    <button data-do="finishExcel" id="finishExcel" hidden>完成 Excel 编辑</button>
    <button data-do="syncExcel" id="syncExcel" hidden>刷新图表</button></div>
@@ -84,7 +93,7 @@
   </div>
   <div class="row" id="actions">
    <button data-do="attachMenu" data-i="plus" title="添加引用、数据、图片或模板"></button>
-   <label id="dataChoice" title="本轮制图的数据源"><span data-i="file-spreadsheet"></span><select id="source" aria-label="制图数据源"><option value="">Excel 数据源</option><option value="excel_pair">嵌入 Excel 表对象 + 图表</option><option value="chart_create">图表内嵌 Excel 工作簿</option><option value="excel_chart">用选中的 Excel 表制图</option></select><span data-i="chevron-down"></span></label>
+   <label id="dataChoice" title="本轮制图的数据源"><span data-i="file-spreadsheet"></span><select id="source" aria-label="制图数据源"><option value="">Excel 数据源</option><option value="excel_pair">附带可编辑源表 + 图表</option><option value="chart_create">仅生成原生图表</option><option value="excel_chart">用当前选中表格画图</option></select><span data-i="chevron-down"></span></label>
    <button id="send" data-do="send" class="primary" title="发送 · Enter" data-i="arrow-up"></button>
   </div>
   <aside id="attachMenu" hidden>
@@ -120,7 +129,7 @@
  <small id="storedStyle"></small>
  <div class="cols"><label>默认字体<input id="font" placeholder="跟随主题"></label><label>字号 · pt<input id="size" type="number" min="1" max="400"></label></div>
  <h3>图表</h3>
- <label>默认数据源<select id="defaultSource"><option value="">按对话要求</option><option value="chart_create">图内工作簿</option><option value="excel_pair">可见 Excel 表对象 + 图表</option></select></label>
+ <label>默认数据源<select id="defaultSource"><option value="">按对话要求</option><option value="chart_create">仅生成原生图表</option><option value="excel_pair">附带可编辑源表 + 图表</option></select></label>
  <label>默认图表类型<select id="kind"></select></label>
  <div class="cols"><label><input type="checkbox" id="legend"> 图例</label><label><input type="checkbox" id="labels"> 数据标签</label></div>
  <h3>对齐与移动</h3>
@@ -160,11 +169,11 @@
  <form method="dialog"><div id="documentList"></div><button value="cancel">取消</button></form>
 </dialog>
 <dialog id="opticalDlg" aria-labelledby="opticalTitle">
- <h2 id="opticalTitle">高级光学对齐</h2>
+ <h2 id="opticalTitle">智能美化</h2>
  <p>高级模式计算量较大、Token 消耗较高、耗时较长。<span id="opticalEstimate"></span></p>
  <p>正在后台沙盒中计算最优布局，请暂勿对当前页进行大幅度增删，以免触发状态冲突。</p>
  <ul id="opticalNotice"></ul>
- <label id="uploadRow"><input type="checkbox" id="consentUpload"><span>允许把当前页的渲染图上传给本机 Claude Code 做视觉评审。仅限本次，不会记住。</span></label>
+ <label id="uploadRow"><input type="checkbox" id="consentUpload"><span>允许把当前页的渲染图上传给本机 Claude Code 做检查视觉观感。仅限本次，不会记住。</span></label>
  <p id="opticalMode" role="status"></p>
  <form method="dialog" class="row"><button value="cancel" autofocus>取消</button><button class="primary" value="yes">开始</button></form>
 </dialog>

@@ -95,6 +95,30 @@ internal static class SolverChecks
             new CriticHint(9, 0, 0, 0, 0, 1.25)]);
         Check(reviewed.Solved && reviewed.Plan.Moves.Count == 0 && reviewed.DroppedHints.Count(h => h.Reason == "alignment") == 2,
             "critic cannot degrade KPI or callout alignment or enlarge footer text");
+        var messyBusiness = new Slide2D(960, 540, [
+            new ShapeBox(6, "chart", 52, 178, 520, 304, Locked: true),
+            new ShapeBox(8, "text", 590, 192, 294, 186, 16, 120) { TextLineCount = 7, TextMinHeight = 151, TextMinWidth = 294 },
+            new ShapeBox(9, "text", 750, 406, 152, 48, 14, 25)]);
+        var unsafePlan = new Plan([new Move(8, 590, 192, 294, 29.28, 0), new Move(9, 278.31, 406, 152, 48, 0)]);
+        var unsafeViolations = Verifier.Check(PlanOps.Apply(messyBusiness, unsafePlan), commercial, 10);
+        Check(unsafeViolations.Any(v => v.Type == "overflow" && v.Ids.SequenceEqual([8])) &&
+            unsafeViolations.Any(v => v.Type == "overlap" && v.Ids.SequenceEqual([6, 9])),
+            "verification detects text collapse and a card fully inside the chart rectangle");
+        var guarded = LayoutSolver.Solve(messyBusiness, commercial, new SolverOptions(), [
+            new CriticHint(8, 0, 0, 0, -156.72, 1), new CriticHint(9, -471.69, 0, 0, 0, 1), new CriticHint(8, 0, 0, -150, 0, 1)]);
+        Check(guarded.Solved && guarded.Plan.Moves.Count == 0 && guarded.DroppedHints.Count == 3,
+            "critic cannot collapse the body text, narrow the measured text box, or move the card into the chart");
+        var containedCard = PlanOps.Apply(messyBusiness, new Plan([unsafePlan.Moves[1]]));
+        var repaired = LayoutSolver.Solve(containedCard, commercial, new SolverOptions());
+        var layout = PlanOps.Apply(containedCard, repaired.Plan);
+        Check(repaired.Solved && repaired.Plan.Moves.Any(m => m.Id == 9) && Verifier.Check(layout, commercial, 10).Count == 0 &&
+            Verifier.Separation(layout.Boxes[0], layout.Boxes[2]) >= 0 && layout.Boxes[1].H >= 151,
+            "geometry solve moves the card outside the fixed chart and keeps the text at its measured height");
+        var insidePicture = containedCard with { Boxes = [containedCard.Boxes[0] with { Kind = "picture" }, containedCard.Boxes[2]] };
+        Check(Verifier.Check(insidePicture, commercial, 10).Any(v => v.Type == "overlap"), "a picture occupying only part of the slide blocks contained objects");
+        var narrowText = messyBusiness.Boxes[1] with { W = 12, H = 29.28, TextMinHeight = 0, TextMinWidth = 0, TextChars = 7 };
+        Check(Verifier.NeededWidth(narrowText) > narrowText.W && Verifier.NeededHeight(narrowText, commercial.LineSpacing) > narrowText.H,
+            "offline text checks enforce a usable width and explicit line breaks");
         var denseBusiness = business with { Boxes = Enumerable.Range(1, 14).Select(id =>
             new ShapeBox(id, "text", 52, 36 + id * 14, 600, 30, 14, 528)).ToArray() };
         var denseBreaker = LayoutSolver.Solve(denseBusiness, commercial, new SolverOptions());
@@ -147,7 +171,7 @@ internal static class SolverChecks
         Check(!tripResult.Solved && tripResult.Iterations == 0 && tripResult.Plan.Moves.Count == 0 && tripResult.Overload != null, "necessary-condition breaker trips instantly");
         var stuck = new Slide2D(720, 405, [new ShapeBox(1, "text", 100, 100, 200, 60, 14, 10, true), new ShapeBox(2, "text", 150, 120, 200, 60, 14, 10, true), new ShapeBox(3, "text", 400, 100, 100, 40, 14, 10)]);
         var stuckResult = LayoutSolver.Solve(stuck, limits, new SolverOptions());
-        Check(stuckResult.Solved, "overlap between two locked shapes is not the solver's problem");
+        Check(!stuckResult.Solved && stuckResult.Plan.Moves.Count == 0, "an overlap between fixed objects prevents a verified write");
         var wedge = new Slide2D(720, 405, [new ShapeBox(1, "text", 36, 24, 464, 357, 14, 10, true), new ShapeBox(2, "text", 100, 100, 640, 40, 12, 10)]);
         var wedged = LayoutSolver.Solve(wedge, limits, new SolverOptions { NoProgressLimit = 3 });
         Check(!wedged.Solved && wedged.Iterations <= 6 && wedged.Overload != null && wedged.Plan.Moves.Count == 0, "no-progress breaker stops early");

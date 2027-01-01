@@ -20,11 +20,12 @@ internal static class LayoutSolver
 
     sealed class Rect(ShapeBox b)
     {
-        public int Id = b.Id; public string Kind = b.Kind; public double X = b.X, Y = b.Y, W = b.W, H = b.H, Font = b.FontPt;
-        public int Chars = b.TextChars; public bool Locked = b.Locked;
-        public bool MixedFonts = b.MixedFonts;
-        public bool HasText => Font > 0 && Chars > 0;
-        public ShapeBox ToBox() => new(Id, Kind, X, Y, W, H, Font, Chars, Locked, MixedFonts);
+        public int Id => b.Id;
+        public bool Locked => b.Locked;
+        public bool MixedFonts => b.MixedFonts;
+        public bool HasText => b.HasText;
+        public double X = b.X, Y = b.Y, W = b.W, H = b.H, Font = b.FontPt;
+        public ShapeBox ToBox() => b with { X = X, Y = Y, W = W, H = H, FontPt = Font };
     }
 
     public static SolveResult Solve(Slide2D slide, Constraints c, SolverOptions o, IReadOnlyList<CriticHint>? hints = null) =>
@@ -80,9 +81,12 @@ internal static class LayoutSolver
                     dropped.Add(new(h.Id, "alignment"));
                     continue;
                 }
-                double before = Total(Verifier.Check(View(), c, o.HardMinFontPt));
+                var before = Verifier.Check(View(), c, o.HardMinFontPt);
                 (target.X, target.Y, target.W, target.H, target.Font) = (proposed.X, proposed.Y, proposed.W, proposed.H, proposed.FontPt);
-                if (Total(Verifier.Check(View(), c, o.HardMinFontPt)) > before + 1e-6)
+                var after = Verifier.Check(View(), c, o.HardMinFontPt);
+                bool newConflict = after.Any(v => (v.Type is "overlap" or "overflow" or "text_width") && !before.Any(old =>
+                    old.Type == v.Type && old.Ids.SequenceEqual(v.Ids) && old.Magnitude >= v.Magnitude - Eps));
+                if (newConflict || Total(after) > Total(before) + 1e-6)
                 {
                     (target.X, target.Y, target.W, target.H, target.Font) = (saved.X, saved.Y, saved.W, saved.H, saved.FontPt);
                     dropped.Add(new(h.Id, "hard_constraint"));
@@ -103,8 +107,11 @@ internal static class LayoutSolver
             if (total < best - 1e-6) { best = total; stall = 0; }
             else if (++stall >= o.NoProgressLimit) break;
         }
+        var candidate = viol.Count == 0 ? View() : PackTextColumn();
+        if (candidate == null) return Fail(viol, it, dropped);
+        var plan = PlanOps.Diff(slide, candidate);
+        viol = Verifier.Check(PlanOps.Apply(slide, plan), c, o.HardMinFontPt);
         if (viol.Count > 0) return Fail(viol, it, dropped);
-        var plan = PlanOps.Diff(slide, View());
         if (accepted.Count > 0 && it > 0)
         {
             var moved = plan.Moves.Select(m => m.Id).ToHashSet();
@@ -115,14 +122,16 @@ internal static class LayoutSolver
         void Clamp(Rect x)
         {
             x.W = Math.Min(x.W, safeW); x.H = Math.Min(x.H, safeH);
-            x.X = Math.Clamp(x.X, l, r - x.W); x.Y = Math.Clamp(x.Y, t, b - x.H);
+            if (x.HasText) x.W = Math.Max(x.W, Verifier.NeededWidth(x.ToBox()));
+            x.X = Math.Clamp(x.X, l, Math.Max(l, r - x.W));
+            x.Y = Math.Clamp(x.Y, t, Math.Max(t, b - x.H));
         }
 
         void FixOverflow(Rect x)
         {
             for (int guard = 0; guard < 64; guard++)
             {
-                double need = Verifier.NeededHeight(x.Chars, x.Font, x.W, c.LineSpacing);
+                double need = Verifier.NeededHeight(x.ToBox(), c.LineSpacing);
                 if (need <= x.H + Eps) return;
                 if (need <= safeH + Eps) { x.H = need; x.Y = Math.Max(t, Math.Min(x.Y, b - x.H)); return; }
                 if (!x.MixedFonts && x.Font > minFont + Eps) { x.Font = Math.Max(minFont, x.Font * 0.92); continue; }
@@ -135,7 +144,7 @@ internal static class LayoutSolver
         {
             if (Fixed(x) || !x.HasText || x.MixedFonts || x.Font <= minFont + Eps) return false;
             x.Font = Math.Max(minFont, x.Font * 0.92);
-            x.H = Math.Min(x.H, Verifier.NeededHeight(x.Chars, x.Font, x.W, c.LineSpacing)); // free the space the smaller font no longer needs
+            x.H = Math.Min(x.H, Verifier.NeededHeight(x.ToBox(), c.LineSpacing)); // free the space the smaller font no longer needs
             return true;
         }
 
@@ -146,8 +155,7 @@ internal static class LayoutSolver
                 {
                     Rect p = boxes[i], q = boxes[j];
                     ShapeBox bp = p.ToBox(), bq = q.ToBox();
-                    if (Verifier.IsBackdrop(bp, slide) || Verifier.IsBackdrop(bq, slide) || Verifier.Contains(bp, bq) || Verifier.Contains(bq, bp)) continue;
-                    if (Verifier.Separation(bp, bq) >= -Eps) continue;
+                    if (Verifier.Overlap(bp, bq, slide) <= Eps) continue;
                     // Later in reading order moves, so titles and upper content keep their place.
                     bool qLater = (q.Y, q.X, q.Id).CompareTo((p.Y, p.X, p.Id)) > 0;
                     Rect mover = qLater ? q : p, other = qLater ? p : q;
@@ -180,10 +188,33 @@ internal static class LayoutSolver
             }
         }
 
-        double Overlap(ShapeBox candidate) => boxes.Select(x => x.ToBox())
-            .Where(x => x.Id != candidate.Id && !Verifier.IsBackdrop(x, slide) &&
-                !Verifier.Contains(x, candidate) && !Verifier.Contains(candidate, x))
-            .Sum(x => Math.Max(0, -Verifier.Separation(x, candidate)));
+        double Overlap(ShapeBox candidate) => boxes.Where(x => x.Id != candidate.Id)
+            .Sum(x => Verifier.Overlap(x.ToBox(), candidate, slide));
+
+        // When one text column is too dense for local nudges, retain reading order and
+        // use the available space between readable boxes. Never pack across fixed objects.
+        Slide2D? PackTextColumn()
+        {
+            if (boxes.Count < 2 || boxes.Any(x => Fixed(x) || !x.HasText)) return null;
+            var ordered = slide.Boxes.OrderBy(x => x.Y).ThenBy(x => x.X).ThenBy(x => x.Id).ToArray();
+            if (ordered.Max(x => x.X) >= ordered.Min(x => x.Right)) return null;
+            var fitted = ordered.Select(x =>
+            {
+                var resized = x with { FontPt = x.MixedFonts ? x.FontPt : Math.Min(x.FontPt, minFont) };
+                return resized with { H = Verifier.NeededHeight(resized, c.LineSpacing) };
+            }).ToArray();
+            double room = safeH - fitted.Sum(x => x.H);
+            if (room < 0 || fitted.Any(x => x.W > safeW)) return null;
+            double gap = Math.Min(c.MinGap, room / (fitted.Length - 1));
+            double y = Math.Clamp(fitted[0].Y, t, Math.Max(t, t + room - gap * (fitted.Length - 1)));
+            for (int i = 0; i < fitted.Length; i++)
+            {
+                var x = fitted[i];
+                fitted[i] = x with { X = Math.Clamp(x.X, l, r - x.W), Y = y };
+                y += x.H + gap;
+            }
+            return slide with { Boxes = fitted };
+        }
 
         static double Total(IReadOnlyList<Violation> v) => v.Sum(x => x.Magnitude);
     }
