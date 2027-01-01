@@ -1,5 +1,21 @@
 # Excel CC Sidecar 架构升级验证（开发中，未发布）
 
+## Windows 第 5 轮与收口复测
+
+实机基线为 `review-project-architecture` 分支的 `d8aa493`，应用版本 0.7.4。测试在 Windows 11 与 Office 16 上使用合成工作簿。Excel 五项实机脚本均未调用模型。同批 PowerPoint 视觉评审限于 **DeepSeek 4 Flash**，其 L 证据见 PowerPoint 验收记录。证据标记为 M（模拟）、F（文件）、D（桌面）、L（真实模型）。
+
+| 场景 | 结果 | 观察与差异 | 证据 |
+| --- | --- | --- | --- |
+| 零 COM Sink 实机回归 | 通过 | `scripts/excel-smoke.ps1`、`scripts/anchor-rot-smoke.ps1`、`scripts/anchor-smoke.ps1`、`scripts/hidden-smoke.ps1`、`scripts/advanced-smoke.ps1` 全部退出 0，stderr 为空，新增 `EXCEL.EXE` 崩溃为 0。 | D |
+| ROT 撤销与退出 | 通过，原有非致命警告 | `anchor-rot-smoke.ps1` 两次均通过全部断言，桥接退出 0。清理阶段两次收到 stdout EOF 等待警告，管道仍被派生的 Excel 持有。 | D |
+| 收口改动 | 通过 | 导入改用 ShellExecute 启动已解析的 Excel 程序。ROT 冒烟核对撤销回执和进程退出码后释放句柄。模拟子进程持有 stdout 时仍能核对退出，错误绑定、非零退出码和失败撤销均被拒绝。 | M |
+| 收口离线矩阵 | 通过 | 根测试 11 项、BridgeChecks、49 工具 MCP、Named Pipe 冒烟、前端 55 项、生产构建和浏览器交互通过。Excel Core COM 守卫及自测通过。Rust Windows GNU 目标含测试代码的交叉检查通过，交叉检查禁用了打包用的可执行文件注入。全部 17 个 PowerShell 脚本通过语法检查。 | M、F |
+| 收口版本实机复跑 | 未执行 | 待复跑 `scripts/anchor-rot-smoke.ps1`，核对两个 ROT 所有者正常撤销、退出 0 且没有 stdout EOF 等待警告。 | D 待补 |
+
+`-IncludeVba`、Linux 专用环境、部分故障注入子项及完整 Windows 原生构建和打包均未纳入本轮实机结论。
+
+## 前序离线验收
+
 2027 年 1 月 1 日　·　在 macOS 上用 .NET 8、Node 24 与 Rust 1.101 做离线验证，未接触桌面 Excel、Claude Code 或 Windows
 
 **范围。** 解耦核心层中的业务样例、清除 PTY 与 xterm 残留、划分并守卫 COM-free 边界、新增单长驻 STA Host 与仅限当前用户的命名管道。全部 49 个 MCP 工具的名称与参数校验不变，旧的 `--mcp` 路径保留。不涉及 `powerpoint/` 与 `releases/`。

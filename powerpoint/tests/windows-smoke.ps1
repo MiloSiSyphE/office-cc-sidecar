@@ -592,6 +592,7 @@ try {
             $restored = Invoke-BridgeCommand 'rewind'
             Confirm-Test ($restored.overview.slides.Count -eq 2) 'restore snapshot'
         } else { Write-Host 'SKIP local master exercise because an external template is configured.' }
+        Confirm-Test (Close-QaPresentations (Get-RunningPowerPoint) $owned) 'previous regression presentations closed before starting optical tests'
         $optical = Invoke-BridgeCommand 'new'
         $opticalPage = $optical.selection.slideId
         $anchor = Invoke-BridgeCommand 'shape_add' @{kind='rect';x=105;y=100;w=110;h=60;text='Anchor'}

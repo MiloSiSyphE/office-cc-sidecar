@@ -39,7 +39,8 @@ internal sealed partial class ExcelComClient
            Path.GetExtension(path).ToLowerInvariant() is not (".xlsx" or ".xlsm" or ".xlsb" or ".xls") || !File.Exists(path))
             throw new ArgumentException("需要已复制到本机的 Excel 工作簿。");
         path=Path.GetFullPath(path);
-        var start=new ProcessStartInfo(ExcelPath()) { UseShellExecute=false };
+        // Launch the resolved executable without passing the bridge's redirected streams to Excel.
+        var start=new ProcessStartInfo(ExcelPath()) { UseShellExecute=true };
         start.ArgumentList.Add("/x");
         start.ArgumentList.Add(path);
         Progress("正在用桌面 Excel 打开工作副本");

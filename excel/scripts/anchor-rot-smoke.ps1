@@ -199,8 +199,10 @@ try {
     Write-Host 'PASS two independent ROT keys, one canonical IUnknown in the PowerShell STA'
     Test-RotDiagnosis $b
     Close-RotOwner $first $a
+    $first.Dispose(); $first = $null
     Test-RotDiagnosis $b
     Close-RotOwner $second $b
+    $second.Dispose(); $second = $null
     if ($book.FullName -ne $copy) { throw 'The test workbook changed unexpectedly.' }
     Assert-RotSample $copy
     Assert-RotSample $Sample
