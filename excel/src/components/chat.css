@@ -44,6 +44,7 @@
 .composer {flex:none;margin:8px 12px 0;padding:10px; border-radius:15px;border:1px solid #c9d2e1;
   box-shadow:0 3px 9px #17223510, 0 1px 2px #1722350a;background:white}
 .composer:focus-within {border-color:#859ee6;box-shadow:0 0 0 3px #365acb0c,0 4px 12px #1722350a}
+.composer .selection {min-width:0;margin-bottom:4px}
 .composer textarea {
   display:block;resize:none;width:100%;padding:0 3px;min-height:42px;max-height:min(160px,21vh);font:inherit;
   font-size:14px;line-height:1.55;outline:none;user-select:text;scrollbar-width:thin;

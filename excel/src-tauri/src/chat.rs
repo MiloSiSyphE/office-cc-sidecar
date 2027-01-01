@@ -606,9 +606,8 @@ impl Chat {
                     continue;
                 }
                 let Ok(mut data) = serde_json::from_str::<Value>(&line) else {
-                    problem = Some(
-                        "Claude Code 没有返回有效的 stream-json，请检查 CLI 版本。".to_owned(),
-                    );
+                    problem = Some(cli_auth_diagnostic(&line).unwrap_or_else(||
+                        "Claude Code 没有返回有效的 stream-json，请检查 CLI 版本。".to_owned()));
                     break;
                 };
                 let Ok((consumed, status)) = active.visit(id, |s| {
@@ -661,7 +660,8 @@ impl Chat {
                     if details.is_empty() {
                         "Claude Code 已退出，请检查本机登录状态和 CLI 版本。".into()
                     } else {
-                        details
+                        cli_auth_diagnostic(&details).unwrap_or_else(||
+                            "Claude Code 已退出，请检查本机登录状态和 CLI 版本。".into())
                     }
                 })
             });
@@ -669,6 +669,15 @@ impl Chat {
         });
         Ok(id)
     }
+}
+
+// Return only known diagnostic phrases, never a CLI line containing account or token data.
+fn cli_auth_diagnostic(value: &str) -> Option<String> {
+    let lower = value.to_ascii_lowercase();
+    ["not logged in", "please run /login", "unauthorized", "authentication failed",
+        "authentication error", "authentication required", "invalid api key", "api error: 401"]
+        .into_iter()
+        .find_map(|phrase| lower.find(phrase).map(|i| value[i..i + phrase.len()].to_owned()))
 }
 
 // Drain stderr concurrently so a chatty CLI cannot fill its pipe. Do not
@@ -691,6 +700,13 @@ fn diagnostic(stderr: impl Read) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn auth_diagnostic_keeps_only_the_known_phrase() {
+        assert_eq!(super::cli_auth_diagnostic("not logged in · please run /login token=opaque").as_deref(),Some("not logged in"));
+        assert_eq!(super::cli_auth_diagnostic("API Error: 401 account=private").as_deref(),Some("API Error: 401"));
+        assert_eq!(super::cli_auth_diagnostic("C:/private/path"),None);
+    }
+
     use super::*;
 
     #[test]

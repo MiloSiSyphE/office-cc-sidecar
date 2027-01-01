@@ -209,6 +209,7 @@ try {
             break
           case 'chat_start': {
             if (args.bindingId!==state.binding.bindingId) throw '当前会话绑定错误'
+            if (window.missingCli) throw '未找到本机 Claude Code; path=private'
             let index = 0
             window.sendChat = message => callbacks[output.id]({message,index:index++})
             window.chatTest = data => sendChat({event:'data',data})
@@ -255,6 +256,10 @@ try {
   })
   await page.goto('https://sidecar.test')
   const button = name => page.getByRole('button', { name, exact: true })
+  const showSelectionPreview = async () => {
+    const toggle = page.locator('.composer .selection button[aria-controls=selection-preview]')
+    if (await toggle.getAttribute('aria-expanded')==='false') await toggle.click()
+  }
   const input = page.getByRole('textbox',{name:'提问'})
   const chat = data=>page.evaluate(value=>chatTest(value),data)
   const calls = name=>page.evaluate(n=>window.calls.filter(([cmd])=>cmd===n).map(([,args])=>args),name)
@@ -264,7 +269,7 @@ try {
     assert.equal(await page.title(),'Excel CC Sidecar')
     assert.equal(app.windows[0].title,'Excel CC Sidecar')
     assert.equal(await page.locator('meta[name="author"]').count(),0)
-    assert.equal(await stamp.locator('.app-contact').textContent(),'contact：Milo Zhuang')
+    assert.equal(await stamp.locator('.app-contact').textContent(),await page.locator('html').getAttribute('lang')==='en' ? 'Contact: Milo Zhuang' : 'Contact：Milo Zhuang')
     assert.equal(await page.locator('.app-info').count(),1)
     assert(await stamp.evaluate(el=>{
       const name=el.querySelector('strong').getBoundingClientRect()
@@ -305,6 +310,7 @@ try {
   await button('Retry existing copy').click()
   await page.getByText('Raw · Hidden rows 2 · Hidden columns 1').waitFor()
   await page.getByText('Raw!9:9').waitFor()
+  await showSelectionPreview()
   await page.getByText('场次ID',{exact:true}).waitFor()
   await button('Add reference').waitFor()
   await button('Recheck').click()
@@ -326,7 +332,7 @@ try {
   await page.evaluate(()=>emitTest('selection_changed',state.selection))
   await button('Excel preferences').click()
   const localeDialog=page.getByRole('dialog')
-  assert.equal(await localeDialog.locator('.app-contact').textContent(),'contact：Milo Zhuang')
+  assert.equal(await localeDialog.locator('.app-contact').textContent(),'Contact: Milo Zhuang')
   await localeDialog.getByRole('textbox',{name:'Additional preferences'}).fill('English and 中文')
   await localeDialog.getByRole('button',{name:'切换为中文'}).click()
   assert.equal(await localeDialog.getByRole('textbox',{name:'补充偏好'}).inputValue(),'English and 中文')
@@ -390,6 +396,7 @@ try {
   assert.equal(await button('切换到终端').count(),0)
   await page.getByText('已连接').waitFor()
   assert(await button('回退上轮').isDisabled())
+  await showSelectionPreview()
   await page.getByText('华东').waitFor()
   await checkContact()
   await screenshot('pinned-zh')
@@ -408,7 +415,7 @@ try {
   assert.equal(await modeButton.innerText(),'模式待确认')
   await modeButton.click()
   await prefsDialog.locator('.app-contact').waitFor()
-  assert.equal(await prefsDialog.locator('.app-contact').textContent(),'contact：Milo Zhuang')
+  assert.equal(await prefsDialog.locator('.app-contact').textContent(),'Contact：Milo Zhuang')
   const autoSwitch = prefsDialog.getByRole('checkbox',{name:'启动时请求 Auto Mode'})
   const regularSwitch = prefsDialog.getByRole('checkbox',{name:'自动允许常规 Excel 操作'})
   assert(await autoSwitch.isChecked())
@@ -676,6 +683,7 @@ try {
   await button('移除固定引用').click()
   await page.keyboard.press('Alt+l')
   await page.locator('.draft-reference').filter({hasText:'@销售明细!B2:E15'}).waitFor()
+  assert(await page.locator('.composer > .selection + .ref-area + .mention-field').count())
   await input.fill('这份明细里有哪些字段？')
   await page.evaluate(()=>emitTest('selection_changed',{...state.selection,targetHwnd:'92',workbook:'另一份.xlsx'}))
   assert(await button('发送').isEnabled())
@@ -702,6 +710,8 @@ try {
   assert.equal((await calls('chat_send'))[0].mode,'auto')
   assert.equal((await calls('chat_send'))[0].references[0].selection.address,'B2:E15')
   assert.equal((await calls('chat_send'))[0].references[0].selection.targetHwnd,'91')
+  assert(await page.locator('.composer > .selection + .mention-field').count())
+  assert.equal(await page.locator('.reference-list li').count(),0)
   await page.getByText('正在思考').waitFor()
   await chat({type:'assistant',message:{content:[{type:'tool_use',id:'tool1',name:'mcp__excel-live__read_range',input:{sheet:'销售明细',range:'B2:E15'}}]}})
   await page.getByText('正在执行').waitFor()
@@ -760,8 +770,8 @@ try {
   await button('复制回答').click()
   assert.equal(await page.evaluate(()=>window.copied),answer)
   await button('引用追问').click()
-  // No reference may be injected merely by pressing Enter.
-  await button('移除固定引用').click()
+  // An accepted turn leaves the next draft empty.
+  assert.equal(await page.locator('.reference-list li').count(),0)
   await input.fill('接下来按月吗？')
   await button('发送').click()
   await button('停止生成').waitFor()
@@ -884,6 +894,7 @@ try {
     await page.getByText(action,{exact:true}).waitFor()
   }
   await selectObject(pivot)
+  await showSelectionPreview()
   await page.getByText('大区、品类').waitFor()
   await screenshot('object-pivot')
   await button('Excel 操作').click()
@@ -917,14 +928,12 @@ try {
   await input.fill('请先确认这个点的源单元格。')
   await screenshot('object-locked')
   await button('发送').click()
-  for (const send of (await calls('chat_send')).slice(2)){
-    assert.deepEqual(send.references[0].selection.object,chartObject)
-    assert.equal(send.locked,false)
-    assert.equal(send.selection,null)
-  }
+  const objectSends=(await calls('chat_send')).slice(2)
+  assert.deepEqual(objectSends[0].references[0].selection.object,chartObject)
+  assert.deepEqual(objectSends[1].references,[])
+  assert(objectSends.every(send=>!send.locked && send.selection===null))
   assert.equal((await calls('chat_send')).length,4)
   await chat({type:'result',subtype:'success',result:'来源为 D6。'})
-  await button('移除固定引用').click()
   await button('添加引用').click()
   await button('移除固定引用').waitFor()
   await input.fill('检查当前透视表')
@@ -932,7 +941,7 @@ try {
   assert.equal((await calls('chat_send'))[4].locked,false)
   assert.deepEqual((await calls('chat_send'))[4].references[0].selection.object,pivot)
   await chat({type:'result',subtype:'success',result:'已检查。'})
-  await button('移除固定引用').click()
+  assert.equal(await page.locator('.reference-list li').count(),0)
   // A real write follows a read-only turn. Lock an object to check that the
   // restored copy does not inherit the stale workbook reference.
   await page.locator('.capsule').click()
@@ -941,6 +950,7 @@ try {
   await button('发送').click()
   await chat({type:'result',subtype:'success',result:'已写入复盘表。'})
   await page.getByText('已写入复盘表。').waitFor()
+  await button('添加引用').click()
   await button('查看导入诊断').click()
   await page.getByText('工作簿诊断完成').waitFor()
   await page.evaluate(()=>{
@@ -1005,10 +1015,12 @@ try {
   await chat({type:'result',subtype:'success',result:'回退后重新回答成功。'})
   await page.getByText('回退后重新回答成功。').waitFor()
   assert.equal(await page.getByText('旧回答').count(),0)
+  await button('添加引用').click()
   await page.evaluate(()=>{window.rejectSend=true})
   await input.fill('这条消息没有进入后端')
   await button('发送').click()
   await page.getByText('未发送 · 发送被拒绝').waitFor()
+  assert.equal(await page.locator('.reference-list li').count(),1)
   const previews = (await calls('rewind_preview')).length
   assert.equal(previews,5)
   await button('回退上轮').click()
@@ -1049,6 +1061,7 @@ try {
     ['batch_write',{sheet:'周报',blocks:[{start_cell:'A1'},{start_cell:'A2'}]}],
     ['batch_format',{sheet:'周报',formats:[{range:'A1:E1'},{range:'B2:E13'}]}],
     ['create_chart',{source_sheet:'周报',source_range:'A1:E13',dest_sheet:'周报',dest_range:'G1:O15',series_names:['净成交额']}],
+    ['verify_report',{sheet:'周报',range:'A2:E13',chart_name:'趋势',expected_series:['净成交额']}],
     ['verify_report',{sheet:'周报',range:'A1:E13',chart_name:'趋势',expected_series:['净成交额']}],
   ]
   for(const [index,[name,args]] of reportSequence.entries()) {
@@ -1056,12 +1069,16 @@ try {
     await chat({type:'assistant',message:{content:[{type:'tool_use',id,name:'mcp__excel-live__'+name,input:args}]}})
     await page.getByText('正在执行').waitFor()
     assert.equal(await page.locator('.approval').count(),0)
-    await chat({type:'user',message:{content:[{type:'tool_result',tool_use_id:id,content:'ok'}]}})
+    const content=index===6 ? JSON.stringify({ok:false,errors:['Expected one matching value-column header for 净成交额, found 0.']})
+      : index===7 ? JSON.stringify({ok:true,chartVerified:true}) : 'ok'
+    await chat({type:'user',message:{content:[{type:'tool_result',tool_use_id:id,content}]}})
   }
   await chat({type:'result',subtype:'success',result:'周报和图表已完成。'})
   await page.getByText('周报和图表已完成。').waitFor()
   assert.equal((await calls('chat_permission')).length,initialReplies)
-  await page.getByText('分析过程 · 7 次工具调用').click()
+  assert.equal(await page.locator('.turn-review').count(),0)
+  await page.getByText('分析过程 · 8 次工具调用').click()
+  await page.getByText(/找不到列名「净成交额」/).waitFor()
   await page.getByText('批量设置格式 周报 · 2 个区域').waitFor()
   await page.getByText('创建图表 周报!A1:E13 → 周报!G1:O15 · 净成交额').waitFor()
   await screenshot('weekly-report')
@@ -1192,7 +1209,6 @@ try {
   assert((await input.inputValue()).includes(retryToken))
   assert.equal((await calls('chat_send')).length,nSends+1)
   assert.equal(await button('高级').getAttribute('aria-pressed'),'true')
-  await button('清空').click()
   assert.equal(await pins.count(),0)
   // Reproduce the tutorial's exact dashboard targets, in one chat, without
   // claiming a Windows / COM run. Each shot below is a mock watcher event.
@@ -1336,6 +1352,8 @@ try {
   await stage.filter({hasText:'请先退出 Excel 编辑状态'}).waitFor()
   await selectShot({...cleanBook,sheet:'直播看板',sheetId:'Sheet3'})
   await stage.filter({hasText:'可以开始筛选'}).waitFor()
+  await addPin(0,{sheet:'Raw',sheetId:'Sheet1',address:'A1:L145',rows:145,cols:12,
+    preview:[['场次ID','开播日期','周次','卖家ID']]},'source')
   await addPin(1,{sheet:'周报',sheetId:'Sheet2',address:'I1:K13',rows:13,cols:3,
     preview:[['周次','支付额','退款金额率']]},'source')
   await addPin(2,pinChart('LiveMix','123'),'style')
@@ -1352,7 +1370,6 @@ try {
   assert.equal(await stage.count(),0)
   await chat({type:'result',subtype:'success',result:'已核对引用。'})
   await page.getByText('已核对引用。').waitFor()
-  await button('清空').click()
   await input.fill('按上次布局做一张新看板。')
   await button('发送').click()
   await button('停止生成').waitFor()
@@ -1403,6 +1420,7 @@ try {
   await page.getByText(/刷新结果与固定引用不一致/).waitFor()
   assert.equal((await calls('chat_send')).length,sentBefore)
   assert.equal(await input.inputValue(),'回读 N3 的当前值。')
+  assert.equal(await pins.count(),1)
   await page.evaluate(()=>{window.fakeMismatch=false})
   await button('复查').click()
   await page.locator('.pin-warning').waitFor({state:'detached'})
@@ -1412,7 +1430,6 @@ try {
   assert.equal(latest.references[0].selection.preview[0][0],'净成交额')
   assert.equal(latest.references[0].selection.bindingId,currentBook.bindingId)
   await chat({type:'result',subtype:'success',result:'N3 显示净成交额。'})
-  await button('清空').click()
   await page.evaluate(data=>{state.selection={...state.selection,...data}},controlCell('B3','UK'))
   await addPin(0,controlCell('B3','UK'),'target')
   await button('管理副本权限').click()
@@ -1439,7 +1456,8 @@ try {
     emitTest('attach_selection',oldState.binding.bindingId)
   })
   assert.equal(await page.locator('.binding-summary strong').innerText(),'CBT_Live_Raw.xlsx')
-  assert.equal(await page.locator('.capsule').getByText('@直播看板!B3').count(),1)
+  assert.match(await page.locator('.scope-targets').innerText(),/@直播看板!B3/)
+  assert.equal(await page.locator('.reference-list li').count(),0)
   await screenshot('scope')
   await button(label).click()
   const approval=(await calls('chat_permission')).at(-1)
@@ -1529,6 +1547,31 @@ try {
   assert(await button('发送').isDisabled())
   await button('重新连接').waitFor()
   assert(await button('导出日志').isEnabled())
+  await page.reload()
+  await page.evaluate(()=>{window.missingCli=true;window.importSample='hidden'})
+  await button('选择 Excel 文件').click()
+  await page.locator('.chat-offline').getByText(/claude --version/).waitFor()
+  assert(!await page.locator('.chat-offline').textContent().then(text=>text.includes('path=private')))
+  await page.evaluate(()=>{window.missingCli=false})
+  await page.locator('.chat-offline').getByRole('button',{name:'重新连接'}).click()
+  await page.locator('.chat-phase').filter({hasText:'已连接'}).waitFor()
+  await chat({type:'system',subtype:'init',model:'offline-model-test'})
+  await page.locator('.chat-phase').filter({hasText:'offline-model-test'}).waitFor()
+  await input.fill('检查连接状态')
+  await button('发送').click()
+  await chat({type:'result',subtype:'error_during_execution',is_error:true,errors:['Not logged in · Please run /login, secret=opaque']})
+  await page.locator('.chat-phase').filter({hasText:'需要登录'}).waitFor()
+  assert.equal(await page.locator('.chat-phase').getAttribute('title'),null)
+  const diagnostic=page.locator('.chat-offline details')
+  assert.equal(await diagnostic.getAttribute('open'),null)
+  assert(!await page.locator('body').textContent().then(text=>text.includes('secret=opaque')))
+  await button('Switch to English').click()
+  await page.locator('.chat-offline').getByText(/Run claude in a terminal/).waitFor()
+  await diagnostic.locator('summary').click()
+  assert.equal(await diagnostic.textContent(),'Diagnostic detailsNot logged in · Please run /login')
+  await button('Reconnect').click()
+  await button('Continue').click()
+  await page.locator('.chat-phase').filter({hasText:/^Connected$/}).waitFor()
   assert.deepEqual(errors, [])
   console.log('UI smoke OK · zh/en switch, contact, pin retry, anchored workbook, session and copy access, dashboard, permissions, diagnosis, aliases, references and rewind (mock IPC)')
 } finally {

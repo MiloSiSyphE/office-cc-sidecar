@@ -532,14 +532,8 @@ async fn snap_layout(binding_id: String, host: State<'_, Host>) -> Result<(), St
     result.inspect_err(|e| failure("dock.snap_failed", e))
 }
 #[tauri::command]
-async fn set_pinned(
-    host: State<'_, Host>,
-    window: WebviewWindow,
-    enabled: bool,
-) -> Result<(), String> {
-    window
-        .set_always_on_top(enabled)
-        .map_err(|e| e.to_string())?;
+async fn set_pinned(host: State<'_, Host>, enabled: bool) -> Result<(), String> {
+    host.access(|s| s.dock.set_pinned(enabled))?;
     record("dock.pin", json!({"enabled":enabled}));
     host.events.update(|s| s.pinned = enabled);
     Ok(())

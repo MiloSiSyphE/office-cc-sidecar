@@ -23,10 +23,28 @@ const FULL_CONFIRM='ENABLE-FULL-TOOLS',perm=()=>status.permission||{};
 const describe=s=>'第 '+s.slideIndex+' 页 · '+(s.shapes?.length===1?s.shapes[0].name:s.shapes?.length?s.shapes.length+' 个对象':'整页');
 const srcLabel=()=>$('source').value?$('source').selectedOptions[0].textContent:'';
 const profile=()=>status.profile||{};
+function cliIssue(error){
+ const raw=String(error?.message??error);
+ const missing=raw.match(/未找到本机 Claude Code|Claude Code (?:CLI )?(?:not found|is unavailable)|command not found: claude/i);
+ const login=raw.match(/Not logged in(?: [·–—-] Please run \/login)?|Please run \/login|\bunauthorized\b|\bauthentication (?:failed|error|required)\b|invalid API key|API Error: 401/i);
+ if(missing)return {detail:missing[0],message:'找不到 Claude Code。请先安装，在终端运行 claude --version 确认安装成功，然后点击「重新连接」。'};
+ if(login)return {detail:login[0],message:'Claude Code 需要登录。请在终端运行 claude，输入 /login 完成登录，然后点击「重新连接」。'};
+}
+function showCliIssue(container,issue){
+ const details=el('details');
+ details.append(el('summary','','诊断详情'),el('small','',issue.detail));
+ container.replaceChildren(el('p','',issue.message),details,btn('重新连接',async()=>{
+  updateStatus(await request('status'));
+  if(!status.claude)return notice('未找到本机 Claude Code',true);
+  container.hidden=true;$('ask').focus();
+ }));
+}
 function notice(message,error=false){
- clearTimeout(noticeTimer);text('notice',String(message?.message||message));$('notice').className=error?'error':'';
+ clearTimeout(noticeTimer);
+ const issue=error&&cliIssue(message);
+ if(issue)showCliIssue($('notice'),issue);else text('notice',String(message?.message||message));$('notice').className=error?'error':'';
  const container=document.querySelector('dialog[open]')||document.body;container.append($('notice'));
- show('notice',true);noticeTimer=setTimeout(()=>show('notice',false),error?7000:3000);
+ show('notice',true);if(!issue)noticeTimer=setTimeout(()=>show('notice',false),error?7000:3000);
 }
 function confirmAction(title,message){
  const d=$('confirm');text('confirmTitle',title);text('question',message);d.returnValue='cancel';
@@ -190,7 +208,7 @@ function setRunning(isRunning){
 async function send(){
  if(running){await request('cancel');return;}
  const prompt=$('ask').value.trim();if(!prompt)throw Error('请告诉 Claude 你想怎么做。');
- if(!status.claude)throw Error('请安装并登录 Claude Code，再重启侧栏。');
+ if(!status.claude)throw Error('未找到本机 Claude Code');
  if(!status.bound){
   if(status.pending)throw Error('请先重新连接已有工作副本。');
   if(!await confirmAction('新建工作副本','还没有连接文稿，要新建空白演示文稿并发送这条指令吗？'))return;
@@ -227,7 +245,10 @@ async function send(){
   if(result.references)refs=result.references;
   resetInputs();
  }catch(e){
-  trace(steps,scripts);traceSummary();add('article','error',String(e?.message||e));$('ask').value=prompt;resize();
+  trace(steps,scripts);traceSummary();
+  const issue=cliIssue(e), error=add('article','error',issue?'':String(e?.message||e));
+  if(issue)showCliIssue(error,issue);
+  $('ask').value=prompt;resize();
  }finally{
   if($('confirm').open)$('confirm').close();
   permissionsEnd();progress?.remove();progress=null;setRunning(false);

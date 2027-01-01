@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { newTurn, operationHistory, parsePermission, toolLabel, updateTurn } from './chat'
+import { chatNotice, cliConnectionIssue, newTurn, operationHistory, reviewIssues, parsePermission, toolLabel, updateTurn } from './chat'
 const delta = (text:string) => ({ type:'stream_event', event:{ type:'content_block_delta', delta:{ type:'text_delta', text } } })
 const done = { type:'result', subtype:'success', result:'第一行' }
 
@@ -49,5 +49,46 @@ describe('Claude stream-json', () => {
     expect(parsePermission(packet)?.questions).toHaveLength(1)
     expect(parsePermission({...packet,request:{...request,tool_name:'Write'}})?.questions).toHaveLength(0)
     expect(parsePermission({type:'control_response'})).toBeNull()
+  })
+})
+
+
+describe('report verification',()=>{
+  const name='mcp__excel-live__verify_report'
+  const input={sheet:'汇总',chart_name:'趋势',range:'A2:E13',expected_series:['净成交额']}
+  const header='Expected one matching value-column header for 净成交额, found 0.'
+  function verify(t:ReturnType<typeof newTurn>,id:string,args:object,result:unknown,isError=false) {
+    t=updateTurn(t,{type:'assistant',message:{content:[{type:'tool_use',name,id,input:args}]}})
+    return updateTurn(t,{type:'user',message:{content:[{type:'tool_result',tool_use_id:id,is_error:isError,
+      content:[{type:'text',text:typeof result==='string'?result:JSON.stringify(result)}]}]}})
+  }
+  it('hides a corrected argument failure from final review and retains the trace',()=>{
+    let t=verify(newTurn('复核净成交额'),'1',input,header,true)
+    t=verify(t,'2',{...input,range:'A1:E13'},{ok:true,chartVerified:true})
+    expect(t.tools.map(tool=>tool.state)).toEqual(['failed','done'])
+    expect(reviewIssues(t.tools)).toEqual([])
+  })
+  it('clears structured header errors after a corrected range but retains independent findings',()=>{
+    const approved={ok:true,chartVerified:true}
+    let t=verify(newTurn('核对'),'header',input,{ok:false,errors:[header]})
+    t=verify(t,'mixed',input,{ok:false,errors:[header,'D13 broken formula reference']})
+    t=verify(t,'other-series',{...input,range:'A1:E13',expected_series:['销售额']},approved)
+    expect(reviewIssues(t.tools).map(tool=>tool.id)).toEqual(['header','mixed'])
+    t=verify(t,'fixed',{...input,range:'A1:E13'},approved)
+    expect(reviewIssues(t.tools).map(tool=>tool.id)).toEqual(['mixed'])
+  })
+  it('keeps findings for other charts, unchecked series, formulas, and explicit failures',()=>{
+    let t=verify(newTurn('核对'),'1',{...input,formula_columns:['净成交额']},{ok:false,errors:[header]})
+    t=verify(t,'2',{...input,chart_name:'其他图'},{ok:true,chartVerified:true})
+    t=verify(t,'3',input,{ok:true,chartVerified:false})
+    expect(reviewIssues(t.tools).map(tool=>tool.id)).toEqual(['1'])
+    expect(chatNotice(t.tools[0]!.error!)).toContain('找不到列名「净成交额」')
+    expect(chatNotice('在数据区域的表头中找到了 2 个「金额」，需要恰好一个。')).toContain('出现了 2 次')
+  })
+  it('only keeps the safe part of CLI diagnostics',()=>{
+    const issue=cliConnectionIssue('Not logged in · Please run /login, secret=opaque')
+    expect(issue?.message).toContain('重新连接')
+    expect(issue?.detail).toBe('Not logged in · Please run /login')
+    expect(cliConnectionIssue('未找到本机 Claude Code')?.message).toContain('claude --version')
   })
 })

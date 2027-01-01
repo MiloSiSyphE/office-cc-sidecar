@@ -156,7 +156,7 @@ export function Approval({permission,reply,stop,targets}:ApprovalProps) {
     <section className="approval clarification" aria-label={tr('确认修改范围','Confirm edit scope')}>
       <div className="approval-body">
         <strong>{tr('确认本轮修改范围','Confirm edits for this turn')}</strong>
-        <p>{tr('写入已暂停。追加只对本轮生效，后续对话仍沿用原来的固定引用。','Writes are paused. Added targets apply only to this turn. Your pinned references will stay the same.')}</p>
+        <p>{tr('写入已暂停。确认后，追加的目标只在本轮生效。','Writes are paused. Confirm to include the added targets in this turn.')}</p>
         {targets && <p className="scope-targets">{tr('已指定的目标\u3000','Current targets · ')}{targets}</p>}
         <p className="scope-question">{tr(clarify.question,clarify.question.replace(/^确认追加修改范围/,'Include these targets? '))}</p>
         {clarify.options.map((option,i)=><button type="button" key={i} className="scope-option"

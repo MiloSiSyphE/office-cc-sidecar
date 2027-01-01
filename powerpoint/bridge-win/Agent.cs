@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using J = System.Text.Json.Nodes.JsonObject;
 
 internal static class Agent
@@ -38,9 +39,14 @@ internal static class Agent
             }catch(Exception e) when(!ct.IsCancellationRequested){await writer.WriteLineAsync(Wire.Dump(new{ok=false,error=e.Message}));}
         }
     }
+    internal static string? LoginDiagnostic(string text){
+        var match=Regex.Match(text,@"Not logged in(?: [·–—-] Please run /login)?|Please run /login|\bunauthorized\b|authentication (?:failed|error|required)|invalid API key|API Error: 401",RegexOptions.IgnoreCase);
+        return match.Success?match.Value:null;
+    }
+
     public static async Task<string> Run(Input input,Func<string,J,CancellationToken,Task<object>> dispatch,CancellationToken ct)
     {
-        string path=Find()??throw new Exception("Claude Code 不可用");
+        string path=Find()??throw new Exception("未找到本机 Claude Code");
         string rules=Path.Combine(AppContext.BaseDirectory,"AGENT_WORKFLOW_SPEC.md");
         if(!File.Exists(rules))throw new IOException("缺少 AGENT_WORKFLOW_SPEC.md，请重新完整解压。");
         string key="ppt-live-"+Guid.NewGuid().ToString("N");
@@ -102,9 +108,9 @@ internal static class Agent
             }
             if(stream)await Send(new{type="user",message=new{role="user",content=task}});
             else{await p.StandardInput.WriteAsync(task);p.StandardInput.Close();}
-            string result="";bool isError=false;int denied=0;
+            string result="";string? loginDiagnostic=null;bool isError=false;int denied=0;
             while(await p.StandardOutput.ReadLineAsync(ct) is string line){
-                J? msg;try{msg=JsonNode.Parse(line) as J;}catch{continue;}
+                J? msg;try{msg=JsonNode.Parse(line) as J;}catch{loginDiagnostic??=LoginDiagnostic(line);continue;}
                 if(msg==null)continue;
                 string type=msg.S("type");
                 if(type=="control_request"){controls.Add(Control(msg));continue;}
@@ -113,22 +119,31 @@ internal static class Agent
                     continue;
                 }
                 if(type=="result"){
-                    result=msg.S("result");isError=msg.B("is_error");
+                    result=msg.S("result");isError=msg.B("is_error")||msg.S("subtype") is {Length:>0} subtype&&subtype!="success";
+                    if(isError){
+                        loginDiagnostic??=LoginDiagnostic(result);
+                        if(msg["errors"] is JsonArray failures)loginDiagnostic??=LoginDiagnostic(failures.ToJsonString());
+                    }
                     // In controlled mode a denial is the user's decision, not a policy failure worth a warning.
                     denied=stream?0:(msg["permission_denials"] as JsonArray)?.Count??0;
                     if(stream){await writer.WaitAsync(ct);try{p.StandardInput.Close();}finally{writer.Release();}}
                 }
                 if(type=="assistant"&&msg["message"]?["content"] is JsonArray chunks){
                     foreach(var node in chunks.OfType<J>().Where(j=>j.S("type")=="text"))
-                        Wire.Push("progress",new{text=node.S("text")});
+                    {
+                        string chunk=node.S("text");
+                        if(LoginDiagnostic(chunk) is { } diagnostic)loginDiagnostic??=diagnostic;
+                        else Wire.Push("progress",new{text=chunk});
+                    }
                 }
             }
             await p.WaitForExitAsync(ct);var stderr=await errors;
             foreach(var c in controls)try{await c;}catch(Exception e) when(e is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException){}
             ct.ThrowIfCancellationRequested();
             if(p.ExitCode!=0||isError||string.IsNullOrWhiteSpace(result)){
-                string err=string.IsNullOrWhiteSpace(result)?stderr:result;
-                throw new Exception("Claude Code 未完成。请检查登录与权限。"+err[..Math.Min(700,err.Length)]);
+                loginDiagnostic??=LoginDiagnostic(stderr);
+                throw new Exception(loginDiagnostic==null?"Claude Code 未完成。请检查本机 CLI 和权限后重试。":
+                    "Claude Code 需要登录。请在终端运行 claude，输入 /login 完成登录后重新连接。\n"+loginDiagnostic);
             }
             if(denied>0)result+=$"\n\nClaude Code 报告 {denied} 次工具调用未获授权，请核对本机权限策略与实际结果。";
             return result;

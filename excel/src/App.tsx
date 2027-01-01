@@ -5,7 +5,6 @@ import { listen } from '@tauri-apps/api/event'
 import { Download, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react'
 import { AppInfo } from './components/AppInfo'
 import { Toolbar, type Action } from './components/Toolbar'
-import { SelectionCapsule } from './components/SelectionCapsule'
 import { ChatPane, type ChatHandle } from './components/ChatPane'
 import { BindingStrip, WorkbookPicker, type CopyPermission } from './components/BindingControls'
 import { belongsTo, matchesRetry, observeSelection, observeStatus, restoredCopy, type BindingRetry } from './binding'
@@ -274,11 +273,10 @@ export default function App() {
         </div>
       )}
       <ImportStatus state={importer}/>
-      {binding?.valid && <SelectionCapsule key={'selection-'+bindingId} status={status}
-        canAttach={ready && !!ref && !switching && !running} attach={()=>attach.current()}
-        retry={switching || !isTauri() || running ? undefined : ()=>act('restart_watch')}/>}
       {binding ? <ChatPane binding={binding} available={available} editing={excelBusy(status.watchError)} preferences={profile?.preferences}
-          key={session} ref={chat} selection={ref ? status.selection : null}
+          key={session} ref={chat} selection={ref ? status.selection : null} status={status}
+          attachSelection={()=>attach.current()}
+          retrySelection={switching || !isTauri() || running ? undefined : ()=>act("restart_watch")}
           report={report} importing={switching} hideReport={hideReport} onRunning={setRunning}
           onRewound={onRewound}
           onReady={setReady} notify={notify} reset={newChat}/> :

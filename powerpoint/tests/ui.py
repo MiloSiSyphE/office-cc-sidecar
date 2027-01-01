@@ -41,6 +41,7 @@ window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name
    return {status:info,selection:slide,overview:{slides:[{count:2},{count:9}]}};
  case 'chat':
    if(window.hold)await new Promise(r=>window.release=r);
+   if(window.authFailure)throw Error('Not logged in · Please run /login, secret=opaque');
    const custom=args.prompt.includes('替代文字');
    const tools=custom?['powershell_com','slide_read']:args.rows?['data_insert','chart_read']:args.allow?['layout_preview','layout_align','slide_read']:['layout_preview'];
    for(const op of tools)events.bridge({payload:{event:'progress',data:{op,script:op==='powershell_com'?"$refs[4].Shapes[0].AlternativeText = '季度订单量'":null}}});
@@ -180,6 +181,20 @@ with sync_playwright() as p:
     assert 0<=width-note['x']-note['width']<=26 and 0<=height-note['y']-note['height']<=10.5
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth&&document.querySelector('#send').getBoundingClientRect().right<=innerWidth"),width
     click('settings');click('close')
+ page.evaluate('window.authFailure=true;slide={...slide,lost:false}; info.bindingLost=false')
+ page.evaluate("events.bridge({payload:{event:'selection',data:slide}})")
+ click('files');click('reconnect')
+ send('保留登录前的草稿')
+ login=page.locator('article.error').last
+ login.get_by_text('诊断详情').wait_for()
+ assert '/login' in login.locator('p').inner_text() and login.locator('details').get_attribute('open') is None
+ assert 'secret=opaque' not in login.text_content()
+ login.get_by_text('诊断详情').click()
+ assert login.locator('details small').inner_text()=='Not logged in · Please run /login'
+ page.evaluate('window.authFailure=false')
+ login.get_by_role('button',name='重新连接').click()
+ assert page.locator('#ask').input_value()=='保留登录前的草稿'
+ page.locator('#ask').press('Enter');wait()
  assert not errors,errors
  print("UI passed",page.evaluate("ops.length"),"calls")
 

@@ -67,7 +67,7 @@ internal static partial class ChartRules
         {
             var matches = Enumerable.Range(1,headers.Length-1)
                 .Where(i=>string.Equals(Convert.ToString(headers[i],CultureInfo.InvariantCulture),name,StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (matches.Length != 1) throw new ArgumentException($"Expected one matching value-column header for {name}, found {matches.Length}.");
+            if (matches.Length != 1) throw new ArgumentException($"在数据区域的表头中找到了 {matches.Length} 个「{name}」，需要恰好一个。请检查区域是否包含表头及列名是否一致。");
             columns.Add(firstCol + matches[0]);
         }
         return columns.ToArray();

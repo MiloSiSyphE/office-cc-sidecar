@@ -14,13 +14,14 @@ export type Plan={
 }
 type Step={target:string;action:string;status:'succeeded'|'failed'|'unexecuted';detail:string}
 export type BatchResult={steps:Step[];token:string;audit:string;ok:boolean}
-export type ProgressKind='build_live_dashboard'|'polish_dashboard'|'plan_task'|'advanced_batch'|'vba_list_modules'
+export type ProgressKind='build_live_dashboard'|'polish_dashboard'|'plan_task'|'advanced_batch'|'vba_list_modules'|'verify_report'
 export function progressKind(tool:string):ProgressKind|undefined {
   switch(tool) {
     case 'mcp__excel-live__build_live_dashboard':return 'build_live_dashboard'
     case 'mcp__excel-live__polish_dashboard':return 'polish_dashboard'
     case 'mcp__excel-live__plan_task':return 'plan_task'
     case 'mcp__excel-live__advanced_batch':return 'advanced_batch'
+    case 'mcp__excel-live__verify_report':return 'verify_report'
     case 'mcp__excel-live__vba_list_modules':return 'vba_list_modules'
     default:return undefined
   }
@@ -36,6 +37,15 @@ function payload(content:unknown):Json {
     try { return asObject(JSON.parse(raw)) } catch { continue }
   }
   return {}
+}
+export const verificationHeaderError = /(?:Expected one matching value-column header for (.+?), found (\d+)\.|在数据区域的表头中找到了 (\d+) 个「(.+?)」，需要恰好一个。)/
+
+export function readVerification(content:unknown) {
+  const data=payload(content)
+  if (typeof data.ok!=='boolean') return
+  const errors=strings(data.errors)
+  return {ok:data.ok,chartVerified:data.chartVerified===true,error:errors[0]?.slice(0,300),
+    headerOnly:errors.length>0 && errors.every(error=>verificationHeaderError.test(error))}
 }
 export function readPlan(content:unknown):Plan|undefined {
   const result=payload(content)
