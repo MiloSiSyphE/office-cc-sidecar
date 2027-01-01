@@ -185,7 +185,7 @@ internal sealed class Conversation
             if(a.I("slideId")<=0)throw new ArgumentException("请提供明确的 slideId 或引用。");
             if(op=="delete_selected"&&a["ids"] is not JsonArray {Count:>0})throw new ArgumentException("删除需要明确指定对象。");
         }
-        if(op is "delete_selected" or "delete_slide" or "template_deck")a["confirmed"]=true;
+        // "confirmed" is never set here. Only the host sets it, after a verified approval (Session.AuthorizeAgent).
         return op;
     }
     public void Remember(string op,J a,object result){

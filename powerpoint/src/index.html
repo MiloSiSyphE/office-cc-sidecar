@@ -46,6 +46,19 @@
 </main>
 <footer>
  <div class="row meta"><span id="cli"></span><button data-do="rewind" id="undo" data-i="undo-2" disabled>回退上轮</button></div>
+ <div id="tweakBar" role="status" hidden><span id="tweakText"></span><button id="tweakYes">更新样式</button><button id="tweakNo">忽略</button></div>
+ <div id="opticalStrip" role="status" aria-label="高级光学对齐进度" hidden>
+  <small id="opticalLabel" hidden></small>
+  <ol id="stages"><li data-stage="ShadowClone"><b>影子克隆</b><small></small></li><li data-stage="GeometrySolve"><b>几何求解</b><small></small></li><li data-stage="VisualReview"><b>视觉评审</b><small></small></li><li data-stage="Apply"><b>应用画布</b><small></small></li></ol>
+  <div class="row"><small id="opticalDetail"></small><button id="opticalStop">取消</button></div>
+ </div>
+ <div id="quick" role="toolbar" aria-label="快捷样式工具栏">
+  <button data-do="absorb" id="absorb">吸收样式</button>
+  <button data-do="applyFast" id="applyFast">应用样式·快速</button>
+  <button data-do="optical" id="opticalBtn">高级光学对齐</button>
+  <button data-do="profileMenu" id="profileChip" aria-controls="profileMenu" aria-expanded="false"><span id="profileName">未选样式</span><span data-i="chevron-down"></span></button>
+  <aside id="profileMenu" aria-label="样式库" hidden></aside>
+ </div>
  <div class="compose">
   <div class="row" id="target" hidden><button data-do="pin" id="selection" title="引用当前选区 · Alt + L"><span data-i="crosshair"></span><span id="selected"></span></button><kbd>Alt L</kbd></div>
   <div id="sourceState" class="row" hidden><span id="sourceStateLabel" role="status"></span>
@@ -53,10 +66,18 @@
    <button data-do="syncExcel" id="syncExcel" hidden>刷新图表</button></div>
   <div id="refs"></div>
   <textarea id="ask" rows="3" maxlength="50000" spellcheck="false" placeholder="输入要求，或直接粘贴 Excel 数据…" aria-label="向 Claude Code 发送指令"></textarea>
+  <div class="row" id="permission">
+   <fieldset id="allow" role="radiogroup" aria-label="权限模式">
+    <label title="Claude 只能读取和检查，不会修改文稿。"><input type="radio" name="mode" id="modeReadonly" value="readonly">只读</label>
+    <label title="每次写入 PowerPoint 或运行脚本前，在对话里请你确认。"><input type="radio" name="mode" id="modeControlled" value="controlled" checked>受控编辑</label>
+    <label title="需先在设置中启用。绕过逐项确认，仅限工作副本。"><input type="radio" name="mode" id="modeFull" value="full_tools" disabled>全工具</label>
+   </fieldset>
+   <span id="modeLabel" role="status"></span>
+   <button type="button" id="copyChip" hidden aria-label="撤销本次副本放行" title="撤销后，之后每次写入重新请你确认">副本放行中 ×</button>
+  </div>
   <div class="row" id="actions">
    <button data-do="attachMenu" data-i="plus" title="添加引用、数据、图片或模板"></button>
    <label id="dataChoice" title="本轮制图的数据源"><span data-i="file-spreadsheet"></span><select id="source" aria-label="制图数据源"><option value="">Excel 数据源</option><option value="excel_pair">嵌入 Excel 表对象 + 图表</option><option value="chart_create">图表内嵌 Excel 工作簿</option><option value="excel_chart">用选中的 Excel 表制图</option></select><span data-i="chevron-down"></span></label>
-   <label id="permission" title="勾选后 Claude 可使用所有工具和本机命令。取消勾选切换为 PPT 只读。"><input type="checkbox" id="allow" checked><span id="modeLabel">全工具</span></label>
    <button id="send" data-do="send" class="primary" title="发送 · Enter" data-i="arrow-up"></button>
   </div>
   <aside id="attachMenu" hidden>
@@ -81,8 +102,9 @@
  <h3>对话与选区</h3>
  <label><input type="checkbox" id="auto"> 自动跟随 PowerPoint 选区</label>
  <label><input type="checkbox" id="split"> 打开副本后自动贴合</label>
- <label><input type="checkbox" id="edit"> 默认放行 Claude Code 全部工具</label>
- <small>包括 PowerShell、文件操作和已配置的 MCP。仅在可信环境使用。回退只恢复 PPT 副本。取消勾选后默认只读。</small>
+ <h3>权限</h3>
+ <label><input type="checkbox" id="fullSwitch"> 启用显式全工具模式</label>
+ <small>默认关闭。启用前需输入确认词，之后才能在输入框旁选择「全工具」。该模式绕过逐项确认，包括 PowerShell 和文件工具，仅限工作副本。</small>
  <label>告诉 Claude 你的工作习惯<textarea id="prefs" rows="4" placeholder="例如，沿用本页标题字体，图表保留可编辑数据。"></textarea></label>
  <h3>参考模板与样式</h3>
  <p id="templateName"></p>
@@ -129,6 +151,25 @@
  <h2>连接已打开的 PowerPoint 窗口</h2>
  <p>连接原件后可对话检查。编辑时请创建工作副本。</p>
  <form method="dialog"><div id="documentList"></div><button value="cancel">取消</button></form>
+</dialog>
+<dialog id="opticalDlg" aria-labelledby="opticalTitle">
+ <h2 id="opticalTitle">高级光学对齐</h2>
+ <p>高级模式计算量较大、Token 消耗较高、耗时较长。<span id="opticalEstimate"></span></p>
+ <p>正在后台沙盒中计算最优布局，请暂勿对当前页进行大幅度增删，以免触发状态冲突。</p>
+ <ul id="opticalNotice"></ul>
+ <label id="uploadRow"><input type="checkbox" id="consentUpload"><span>允许把当前页的渲染图上传给本机 Claude Code 做视觉评审。仅限本次，不会记住。</span></label>
+ <p id="opticalMode" role="status"></p>
+ <form method="dialog" class="row"><button value="cancel" autofocus>取消</button><button class="primary" value="yes">开始</button></form>
+</dialog>
+<dialog id="fullDlg" aria-labelledby="fullTitle">
+ <h2 id="fullTitle">启用显式全工具</h2>
+ <ul id="fullWarn">
+  <li><b>绕过逐项确认。</b>包括 PowerShell 和文件工具在内，Claude 的调用不再弹出确认卡。</li>
+  <li><b>外部副作用无法回退。</b>本机命令、文件改动和外部服务的影响不在「回退上轮」范围内，回退只恢复 PPT 副本。</li>
+  <li>仅用于工作副本。原件始终只读。</li>
+ </ul>
+ <label>请输入 <code>ENABLE-FULL-TOOLS</code> 以确认<input id="fullConfirm" autocomplete="off" spellcheck="false" aria-describedby="fullWarn"></label>
+ <form method="dialog" class="row"><button value="cancel" autofocus>取消</button><button id="fullGo" class="primary danger" value="yes" disabled>启用全工具</button></form>
 </dialog>
 <dialog id="confirm"><h2 id="confirmTitle"></h2><p id="question"></p><form method="dialog" class="row"><button value="cancel" autofocus>取消</button><button class="primary" value="yes">继续</button></form></dialog>
 <div id="notice" hidden role="status"></div>

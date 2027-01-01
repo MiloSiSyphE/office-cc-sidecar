@@ -5,6 +5,7 @@ const bridge=window.__TAURI__;
 const invoke=(name,args)=>bridge.core.invoke(name,args);
 const request=(op,args={})=>invoke('request',{op,args});
 const picker=kind=>invoke('picker',{kind});
+const pickMany=()=>invoke('picker_many',{kind:'pptx_multi'});
 const icon=name=>'<svg aria-hidden="true"><use href="icons.svg#'+name+'"></use></svg>';
 const show=(id,on)=>$(id).hidden=!on;
 const text=(id,v)=>$(id).textContent=v;
@@ -15,6 +16,8 @@ const attachName=rows=>'Excel · '+rows.length+' 行 × '+rows[0].length+' 列';
 const titles={powershell_com:'通过 PowerShell 操作 PowerPoint',selection_read:'核对当前选区',presentation_read:'了解文稿结构',slide_read:'读取页面对象',chart_read:'核对图表源数据',chart_update:'更新内嵌工作簿',chart_create:'创建可编辑图表',chart_style:'调整图表格式',chart_detail:'调整图表细节',chart_sync:'从源表刷新图表',excel_chart:'从选中工作表制图',excel_pair:'嵌入 Excel 表对象并制图',excel_blank:'插入空白 Excel 表',excel_read:'读取 Excel 源表',excel_update:'更新源表单元格',excel_create:'嵌入工作表',layout_preview:'测量对齐位移',layout_align:'应用对齐',layout_audit:'检查页面排版',layout_transform:'调整对象位置与尺寸',style_extract:'提取样式',style_apply:'应用样式',style_remember:'记住对象样式',template_read:'读取母版与版式',template_apply:'套用版式',template_reuse:'复用参考页',template_add:'按版式新增页',template_remember:'记住默认版式',preferences_read:'读取偏好',slide_add:'新增页面',slide_goto:'定位页面',shape_select:'定位对象',shape_add:'添加形状',text_add:'添加文本',text_edit:'修改文字',data_insert:'使用所附数据',picture_insert:'插入所附图片',table_add:'创建表格',table_edit:'修改表格',delete_selected:'删除对象',delete_slide:'删除页面',template_deck:'应用模板'};
 let status={},selection=null,refs=[],nextRef=1,rows=null,imagePath=null,following=true,running=false,working=false,steps=[],scripts=[],progress=null,noticeTimer,lastPath='';
 let dataRefs=[],workbookDraft=null,replacing=null,sourceStatus=null,completed=[],planLines=[],clarifying=null;
+let styles={active:null,items:[]},job=false,tweak=null,tweakTimer,stripDone=true,rolling=null,chosen='controlled';
+const FULL_CONFIRM='ENABLE-FULL-TOOLS',perm=()=>status.permission||{};
 
 const describe=s=>'第 '+s.slideIndex+' 页 · '+(s.shapes?.length===1?s.shapes[0].name:s.shapes?.length?s.shapes.length+' 个对象':'整页');
 const srcLabel=()=>$('source').value?$('source').selectedOptions[0].textContent:'';
@@ -60,18 +63,18 @@ function updateStatus(s){
  text('pending',s.pending?'待固定 · '+nameOf(s.pending):'');
  $('allow').disabled=running||!!s.original;updateMode();
  text('cli',s.claude?'Claude Code':'未找到 Claude Code');$('cli').classList.toggle('ok',!!s.claude);
- text('info',(s.claude?'已找到本机 Claude Code。':'请先安装并登录 Claude Code，再重新启动。')+'版本 '+s.version+'。全工具模式不逐次询问。只读模式关闭本机命令并限制 PPT 写入。');
+ text('info',(s.claude?'已找到本机 Claude Code。':'请先安装并登录 Claude Code，再重新启动。')+'版本 '+s.version+'。受控编辑在写入前逐项请你确认，只读不修改文稿。');
  text('templateName',profile().templateName||'使用当前文稿的母版和版式。');
  text('storedStyle',profile().style?'已保存 '+Object.keys(profile().style).length+' 项样式。':'可在对话中说“记住这个标题的字体和字号”。');
  show('welcome',!s.bound);show('ready',s.bound);show('target',s.bound);
  show('empty',!$('conversation').children.length);
  if(!s.bound)text('hint','先打开文稿，也可直接输入后新建副本');
  else text('hint','Enter 发送　Shift + Enter 换行');
- renderRefs();
+ renderRefs();renderQuick();
 }
 function observe(s,force=false){
  if(!force&&!$('auto').checked&&selection&&!s?.error)return;
- if(s?.lost){status.bindingLost=true;text('summary','文稿连接已失效');if(following)invoke('dock',{mode:'pause'}).catch(()=>{});}
+ if(s?.lost){status.bindingLost=true;renderQuick();text('summary','文稿连接已失效');if(following)invoke('dock',{mode:'pause'}).catch(()=>{});}
  selection=s;
  text('selected',s?.slideId?describe(s):s?.lost?'请选择文稿重新连接':s?.error?'等待 PowerPoint 恢复':'等待选区');
  $('selection').title=s?.shapes?.map(o=>o.name+' #'+o.id).join('\n')||'引用此页 · Alt + L';
@@ -116,7 +119,24 @@ function renderRefs(){
  if(profile().templateName&&status.bound)chip('模板 · '+profile().templateName,'template');
  $('dataChoice').classList.toggle('active',!!$('source').value);
 }
-function updateMode(){text('modeLabel',!status.original&&$('allow').checked?'全工具':'只读');}
+const MODE={readonly:'只读',controlled:'受控编辑',full_tools:'显式全工具'};
+const MODE_TIP={readonly:'Claude 只能读取，不会修改文稿。',controlled:'每次写入前在对话里请你确认。',full_tools:'已绕过逐项确认，外部副作用无法回退。'};
+function effMode(){
+ if(status.original)return 'readonly';
+ if(chosen==='full_tools'&&!perm().fullTools)chosen='controlled';
+ return chosen;
+}
+function updateMode(){
+ const m=effMode(),copy=!!perm().copyAllow,label=$('modeLabel');
+ for(const r of $('allow').querySelectorAll('input'))r.checked=r.value===m;
+ $('modeFull').disabled=!perm().fullTools;
+ text('modeLabel',m==='controlled'&&copy?'受控编辑·副本放行中':MODE[m]);
+ label.dataset.mode=m;label.title=MODE_TIP[m];$('permission').closest('.compose').dataset.mode=m;
+ show('copyChip',copy);
+}
+async function setPermission(op,args){
+ const r=await request(op,args);status={...status,permission:{...perm(),...r}};updateMode();onOff('fullSwitch',!!perm().fullTools);
+}
 function resetInputs(keepRefs=false){clarifying=null;if(!keepRefs){refs=[];}rows=null;imagePath=null;$('source').value=profile().source||'';renderRefs();}
 function refreshDock(mode){
  text('dockText',({waiting:'待连接',docked:'已贴合',moving:'贴合中',paused:'已暂停',minimized:'已最小化',detached:'重新贴合'})[mode]||'贴合');
@@ -134,7 +154,7 @@ async function load(op,path,keep=false,key=null){
  if(op==='rewind'&&!await confirmAction('回退上轮','修改过文稿时会打开恢复副本，保留当前版本。'))return false;
  updateSource(null);
  const r=await request(op,key?{key}:path?{path}:{});lastPath=r.status.path;
- $('conversation').replaceChildren();updateStatus(r.status);updateSource(r.excelState??null);
+ $('conversation').replaceChildren();hideTweak();updateStatus(r.status);updateSource(r.excelState??null);
  const n=r.overview.slides.reduce((a,b)=>a+b.count,0);
  status.empty=n===0;text('summary',r.overview.slides.length+' 页　·　'+n+' 个对象　·　'+(status.original?'原件只读':'工作副本'));
  if(op==='rewind'||op==='reconnect'){
@@ -154,7 +174,7 @@ function setRunning(isRunning){
  running=isRunning;
  for(const b of document.querySelectorAll('header button,#actions button:not(#send),#actions select,#refs button,#selection,#allow,#ask'))b.disabled=running;
  $('allow').disabled=running||!!status.original;
- $('send').innerHTML=icon(running?'square':'arrow-up');$('send').title=running?'停止本轮':'发送 · Enter';$('undo').disabled=running||!status.undo;
+ $('send').innerHTML=icon(running?'square':'arrow-up');$('send').title=running?'停止本轮':'发送 · Enter';$('undo').disabled=running||!status.undo;renderQuick();
 }
 async function send(){
  if(running){await request('cancel');return;}
@@ -166,7 +186,7 @@ async function send(){
   await load('new',null,true);
  }
  if(localStorage.getItem('consent-dialog-120')!=='yes'){
-  if(!await confirmAction('使用本机 Claude Code','问题、选区、引用、所附表格预览、偏好及工具读取的内容可能发送至模型服务。全工具模式允许 Claude 直接运行本机命令、操作文件和使用已配置的 MCP，工具调用不再逐项询问。回退只覆盖 PPT 副本。取消勾选可切换只读。'))return;
+  if(!await confirmAction('使用本机 Claude Code','问题、选区、引用、所附表格预览、偏好及工具读取的内容可能发送至模型服务。受控编辑模式下，写入 PowerPoint 或运行脚本前会在对话里逐项请你确认，只读模式不会修改文稿。回退只覆盖 PPT 副本。'))return;
   localStorage.setItem('consent-dialog-120','yes');
  }
  if(status.bindingLost)throw Error('文稿连接已失效，请从文件菜单重新选择。');
@@ -182,7 +202,7 @@ async function send(){
  if(imagePath)labels.push(nameOf(imagePath));
  if(source)labels.push(srcLabel());
  if(rows&&source==='excel_chart')throw Error('请选用粘贴的数据，或移除附件后从已有 Excel 表制图。');
- const payload={prompt,clarificationId:clarifying,labels,references:refsNow,dataReferences:dataRefs,pinned:refsNow.length===1?refsNow[0]:sel,source,rows,imagePath,allow:!status.original&&$('allow').checked};
+ const payload={prompt,clarificationId:clarifying,labels,references:refsNow,dataReferences:dataRefs,pinned:refsNow.length===1?refsNow[0]:sel,source,rows,imagePath,mode:effMode(),allow:effMode()!=='readonly',fullToolsConfirmed:effMode()==='full_tools'};
  steps=[];scripts=[];completed=[];planLines=[];setRunning(true);
  message(prompt,labels);$('ask').value='';resize();
  progress=add('div','progress','Claude 正在处理…');
@@ -199,7 +219,7 @@ async function send(){
   trace(steps,scripts);traceSummary();add('article','error',String(e?.message||e));$('ask').value=prompt;resize();
  }finally{
   if($('confirm').open)$('confirm').close();
-  progress?.remove();progress=null;setRunning(false);
+  permissionsEnd();progress?.remove();progress=null;setRunning(false);
   updateStatus(await request('status'));
   if(status.bound&&lastPath!==status.path){lastPath=status.path;if(following)await dock(true);}
   if(status.bound)observe(await request('selection_read'),true);
@@ -222,18 +242,19 @@ function range(){
 }
 function defaults(){
  const p=profile();
- for(const [id,v] of Object.entries({auto:p.auto??true,split:p.splitOnLoad??true,edit:p.allow??true,useLayout:p.useLayout,legend:p.legend??true,labels:p.labels??false}))onOff(id,!!v);
+ for(const [id,v] of Object.entries({auto:p.auto??true,split:p.splitOnLoad??true,useLayout:p.useLayout,legend:p.legend??true,labels:p.labels??false}))onOff(id,!!v);
  for(const [id,v] of Object.entries({prefs:status.prefs,font:p.font,size:p.size,defaultSource:p.source||'',kind:p.kind||'column',optical:String(p.optical??true),reference:p.reference||'selection',step:p.step??.5,threshold:p.threshold??.08}))$(id).value=v??'';
+ onOff('fullSwitch',!!perm().fullTools);
 }
 async function store(){
  for(const id of ['size','step','threshold'])if(!$(id).reportValidity())return;
  const p={};for(const id of ['auto','useLayout','legend','labels'])p[id]=$(id).checked;
  for(const id of ['size','threshold','step'])p[id]=$(id).value===''?null:Number($(id).value);
  for(const id of ['font','kind','reference'])p[id]=$(id).value;
- p.optical=$('optical').value==='true';p.source=$('defaultSource').value;p.splitOnLoad=$('split').checked;p.allow=$('edit').checked;
+ p.optical=$('optical').value==='true';p.source=$('defaultSource').value;p.splitOnLoad=$('split').checked;
  const changed=(profile().splitOnLoad??true)!==p.splitOnLoad;
  updateStatus(await request('preferences',{profile:p,text:$('prefs').value}));
- onOff('allow',p.allow);updateMode();$('source').value=p.source;renderRefs();$('settings').close();
+ updateMode();$('source').value=p.source;renderRefs();$('settings').close();
  if(changed){following=p.splitOnLoad;if(status.bound)await dock(following);}
  notice('已保存操作偏好。');
 }
@@ -312,6 +333,9 @@ async function act(id){
   await request(id==='logs'?'logs':'export',{path});return notice('已导出到 '+path);
  }
  switch(id){
+  case 'absorb':return exclusive(absorb);
+  case 'applyFast':return exclusive(applyFast);
+  case 'optical':return advanced();
   case 'save':await request('save');return notice('已保存工作副本。');
   case 'split':return dock(true);
   case 'follow':return dock(!following);
@@ -366,8 +390,239 @@ function dispatch(id){
  working=true;
  act(id).catch(async e=>{notice(e,true);try{updateStatus(await request('status'));}catch{}}).finally(()=>working=false);
 }
+const MENUS=['files','attachMenu','profileMenu'];
 function menus(id=''){
- for(const menu of ['files','attachMenu'])show(menu,id===menu&&$(menu).hidden);
+ for(const menu of MENUS)show(menu,id===menu&&$(menu).hidden);
+ $('profileChip').setAttribute('aria-expanded',String(!$('profileMenu').hidden));
+}
+const PRIVACY='仅统计数据和色板离开文稿解析步骤，不含幻灯片文字，由本机 Claude Code 归纳。';
+const STAGE_STATE={pending:'等待',running:'进行中',done:'完成',skipped:'已跳过',failed:'失败',idle:'未执行'};
+const OUTCOME={applied:'已应用',geometry_only:'已完成（仅本地几何）',preview_only:'仅预览，原稿未改动',overload:'页面信息密度过高，原稿未改动',stale:'页面已变化，未应用',cancelled:'已取消',failed:'未完成'};
+const str=v=>typeof v==='string'?v:JSON.stringify(v);
+const guard=fn=>(...a)=>fn(...a).catch(e=>notice(e,true));
+const activeStyle=()=>styles.items.find(x=>x.id===styles.active);
+const busy=()=>running||job;
+function el(tag,css='',value=''){const e=document.createElement(tag);e.className=css;e.textContent=value;return e;}
+function btn(label,fn,css=''){const b=el('button',css,label);b.dataset.lock='';b.disabled=busy();b.onclick=guard(fn);return b;}
+function iconBtn(name,label,fn){const b=btn('',fn);b.innerHTML=icon(name);b.title=label;b.setAttribute('aria-label',label);return b;}
+function card(title){
+ const c=el('section','card'),h=el('strong','',title);
+ c.setAttribute('role','group');c.setAttribute('aria-label',title);c.append(h);
+ $('conversation').append(c);show('empty',false);return c;
+}
+const line=(c,value,css='')=>{const e=c.appendChild(el('small',css,value));scrollEnd();return e;};
+async function exclusive(fn){job=true;renderQuick();try{return await fn();}finally{job=false;renderQuick();}}
+function renderQuick(){
+ const on=activeStyle(),off=busy()?'正在处理，请稍候':'',gone=!status.bound?'请先打开文稿':status.bindingLost?'文稿连接已失效，请重新连接':'';
+ const gate=(id,reason,tip)=>{$(id).disabled=!!reason;$(id).title=reason||tip;};
+ gate('absorb',off,'选择 1–5 份参考 .pptx，生成并保存样式。'+PRIVACY);
+ gate('applyFast',off||gone||(status.original?'原件只读，请先创建工作副本':!on?'请先吸收或选择样式':''),'按当前样式快速对齐，不调用视觉模型');
+ gate('opticalBtn',off||gone,'几何求解加视觉评审，耗时较长');
+ $('profileChip').disabled=!!off;$('profileChip').title=on?on.name+' · 切换、重命名、删除或回退':'样式库';
+ text('profileName',on?on.name+' v'+on.version:'未选样式');
+ for(const b of document.querySelectorAll('[data-lock]'))b.disabled=busy();
+}
+function setStyles(s){styles={active:s?.active??null,items:s?.items||[]};renderStyles();}
+async function refreshStyles(){try{setStyles(await request('style_list'));}catch{setStyles(null);}}
+async function styleOp(op,args){rolling=null;setStyles(await request(op,args));menus();}
+function renameRow(row,it){
+ const input=el('input');input.value=it.name;input.maxLength=60;input.setAttribute('aria-label','样式名称');
+ const save=async()=>{const name=input.value.trim();if(!name||name===it.name)return renderStyles();await styleOp('style_rename',{id:it.id,name});};
+ input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();guard(save)();}if(e.key==='Escape'){e.stopPropagation();renderStyles();}};
+ row.replaceChildren(input,iconBtn('check','保存名称',save));input.focus();input.select();
+}
+function renderStyles(){
+ const box=$('profileMenu');box.replaceChildren();
+ if(!styles.items.length)box.append(el('small','','样式库为空。点「吸收样式」，从参考文稿生成。'));
+ for(const it of styles.items){
+  const row=el('div','styleRow'),pick=btn((it.id===styles.active?'✓ ':'')+it.name+' · v'+it.version+(it.llmSynthesized?'':' · 未语义综合'),()=>styleOp('style_activate',{id:it.id}));
+  if(it.id===styles.active)pick.setAttribute('aria-current','true');
+  row.append(pick,iconBtn('pencil','重命名「'+it.name+'」',async()=>renameRow(row,it)));
+  if(it.versions?.length>1)row.append(iconBtn('undo-2','回退「'+it.name+'」的版本',async()=>{rolling=rolling===it.id?null:it.id;renderStyles();}));
+  row.append(iconBtn('trash-2','删除「'+it.name+'」',async()=>{if(await confirmAction('删除样式','从样式库删除「'+it.name+'」及其所有版本？'))await styleOp('style_delete',{id:it.id});}));
+  box.append(row);
+  if(rolling===it.id){
+   const sub=el('div','styleRow older');sub.append(el('small','','回退到：'));
+   for(const v of [...it.versions].sort((a,b)=>b-a).filter(v=>v!==it.version))sub.append(btn('v'+v,()=>styleOp('style_rollback',{id:it.id,version:v})));
+   box.append(sub);
+  }
+ }
+ renderQuick();
+}
+async function absorb(){
+ const paths=await pickMany();
+ if(!paths?.length)return;
+ const c=card('吸收样式');line(c,PRIVACY);
+ const state=line(c,'正在吸收 '+paths.length+' 份参考文稿：'+paths.map(nameOf).join('、')+'…');
+ try{
+  const r=await request('style_absorb',{paths});
+  await refreshStyles();
+  state.textContent='已保存样式「'+r.name+'」v'+r.version+'。';
+  line(c,r.llmSynthesized?'语义综合已完成':'语义综合未执行',r.llmSynthesized?'ok':'warn');
+  if(r.note)line(c,r.note);
+  for(const n of r.lowConfidence||[])line(c,'低置信度：'+n,'warn');
+  if(r.id!==styles.active){const use=btn('设为当前样式',async()=>{await styleOp('style_activate',{id:r.id});use.remove();});c.append(use);scrollEnd();}
+ }catch(e){state.textContent=String(e?.message||e);state.classList.add('error');}
+}
+async function applyFast(){
+ if(status.original||!activeStyle())throw Error('请先在工作副本中选择样式。');
+ const r=await request('style_apply_fast');
+ updateStatus(await request('status'));
+ notice('已按样式「'+r.profile+'」快速对齐，移动 '+r.moved+' 处。');
+}
+function opticalConfirm(r){
+ const d=$('opticalDlg'),box=$('consentUpload'),can=!!r.canUpload,{seconds,tokens}=r.estimate||{};
+ text('opticalEstimate',seconds!=null?'预计约 '+seconds+' 秒，约 '+tokens+' Token。':'');
+ $('opticalNotice').replaceChildren(...(r.notice||[]).map(n=>el('li','',n)));
+ box.checked=false;box.disabled=!can;show('uploadRow',can);
+ const label=()=>text('opticalMode',can&&box.checked?'本次运行：几何求解加视觉评审，当前页渲染图将上传给本机 Claude Code。':'本次运行：仅本地几何，页面渲染图不离开本机。'+(!can&&r.reason?'（'+r.reason+'）':''));
+ box.onchange=label;label();d.returnValue='cancel';
+ return new Promise(resolve=>{d.onclose=()=>{const go=d.returnValue==='yes',up=go&&can&&box.checked;box.checked=false;resolve(go?up:null);};d.showModal();});
+}
+async function advanced(){
+ if(!status.bound)throw Error('请先打开文稿。');
+ const consent=await opticalConfirm(await request('optical_prepare'));
+ if(consent!==null)await exclusive(()=>runOptical(consent));
+}
+async function runOptical(consentUpload){
+ openStrip(consentUpload?'几何求解加视觉评审（本次已授权上传当前页渲染图）':'仅本地几何');
+ try{
+  const r=await request('optical_run',{consentUpload});
+  finishStrip([OUTCOME[r.outcome]||r.outcome,r.moved?'移动 '+r.moved+' 处':'',r.visual?'视觉评审：'+r.visual:'',r.message].filter(Boolean).join(' · '),r.outcome==='failed');
+  updateStatus(await request('status'));
+ }catch(e){finishStrip(String(e?.message||e),true);throw e;}
+}
+function openStrip(label){
+ for(const li of $('stages').children)setStage(li,'pending');
+ text('opticalLabel',label);show('opticalLabel',!!label);text('opticalDetail','');$('opticalDetail').classList.remove('error');
+ stripDone=false;text('opticalStop','取消');$('opticalStop').disabled=false;show('opticalStrip',true);
+}
+function finishStrip(detail,bad=false){
+ for(const li of $('stages').children)if(li.dataset.state==='pending')setStage(li,'idle');
+ stripDone=true;text('opticalDetail',detail);$('opticalDetail').classList.toggle('error',bad);
+ text('opticalStop','收起');$('opticalStop').disabled=false;
+}
+function setStage(li,state){li.dataset.state=state;li.lastElementChild.textContent=STAGE_STATE[state]||state;}
+function opticalEvent({stage,state,detail}){
+ if((stage==='ShadowClone'&&state==='running'&&stripDone)||$('opticalStrip').hidden)openStrip('');
+ const li=[...$('stages').children].find(x=>x.dataset.stage===stage);
+ if(li)setStage(li,state);
+ if(detail&&!stripDone)text('opticalDetail',detail);
+ if(stage==='Apply'&&['done','skipped','failed'].includes(state)&&!stripDone&&!job)finishStrip(detail||'',state==='failed');
+}
+function hideTweak(){clearTimeout(tweakTimer);tweak=null;show('tweakBar',false);}
+function showTweak(d){
+ clearTimeout(tweakTimer);tweak=d;
+ const moved=d.summary?.moved||0,font=d.summary?.fontChanged||0;
+ text('tweakText','检测到你手动微调了 '+(moved+font)+' 处，是否据此更新样式「'+d.profile+'」？');
+ $('tweakBar').title='位置 '+moved+' 处，字号 '+font+' 处';
+ show('tweakYes',true);show('tweakNo',true);show('tweakBar',true);
+}
+async function tweakAnswer(yes){
+ const t=tweak;if(!t)return;
+ $('tweakYes').disabled=$('tweakNo').disabled=true;
+ try{
+  if(!yes){await request('tweak_dismiss',{id:t.id});if(tweak===t)hideTweak();return;}
+  const r=await request('tweak_confirm',{id:t.id});await refreshStyles();
+  if(tweak!==t)return;
+  text('tweakText','样式「'+r.profile+'」已更新到 v'+r.version+'，可在样式菜单中回退。');show('tweakYes',false);show('tweakNo',false);
+  tweakTimer=setTimeout(hideTweak,8000);
+ }finally{$('tweakYes').disabled=$('tweakNo').disabled=false;}
+}
+function overloadCard(d){
+ const c=card('页面信息密度过高'),opts=el('div','opts');
+ line(c,d.reason||'在保持可读性的前提下无法排出美观的版面。');
+ const metrics=Object.entries(d.metrics||{}).map(([k,v])=>k+'：'+str(v)).join('　·　');
+ if(metrics)line(c,metrics);
+ if(d.violations?.length){const ul=el('ul');for(const v of d.violations)ul.append(el('li','',str(v)));c.append(ul);}
+ line(c,'原稿未改动。','ok');
+ const options=(d.options||[]).some(o=>o.id==='cancel')?d.options:[...(d.options||[]),{id:'cancel',label:'取消',detail:'保持原样'}];
+ for(const o of options){
+  const b=btn('',async()=>{
+   if(o.id==='cancel'){try{await request('overload_resolve',{id:d.id,option:'cancel'});}catch{}return c.remove();}
+   const r=await request('overload_resolve',{id:d.id,option:o.id}),follow=r.followUpPrompt;
+   const draft=!!$('ask').value.trim();
+   opts.replaceWith(el('small','ok','已选择「'+o.label+'」。'+(r.message||'')+(follow&&draft?' 输入框有未发送内容，后续指令未自动发送：'+follow:'')));
+   if(follow&&!draft){$('ask').value=follow;resize();dispatch('send');}
+  });
+  b.append(el('strong','',o.label),el('small','',o.detail||''));opts.append(b);
+ }
+ c.append(opts);scrollEnd();
+}
+const PERM_RISK={regular:'需要确认',high:'高风险',script:'脚本 · 高风险'};
+const PERM_DONE={allow_once:'允许一次',copy_allow:'副本放行',deny:'已拒绝'};
+const permCards=new Map();let permSeq=0;
+function permTag(){
+ for(const [k,e] of permCards)if(!e.el.isConnected)permCards.delete(k);
+ const open=[...permCards.values()].filter(e=>e.state==='pending'||e.state==='sending');
+ open.forEach((e,i)=>{e.tag.textContent=open.length>1?'待确认 '+(i+1)+'/'+open.length:'';});
+}
+function permissionCard(d){
+ if(!d||!['string','number'].includes(typeof d.id)||permCards.has(d.id))return;
+ const risk=d.risk==='regular'||d.risk==='script'?d.risk:'high',n=++permSeq,c=el('section','card perm');
+ const title=String(d.title||'需要确认'),e={id:d.id,el:c,title,state:'pending',btns:[],tag:el('small','queueTag')};
+ c.dataset.risk=risk;c.dataset.permId=String(d.id);c.setAttribute('role','alertdialog');c.setAttribute('aria-modal','false');
+ const head=el('div','permHead'),name=el('strong','',title),sum=el('div','sum',String(d.summary||''));
+ name.id='permT'+n;sum.id='permS'+n;c.setAttribute('aria-labelledby',name.id);c.setAttribute('aria-describedby',sum.id);
+ head.append(el('span','risk',PERM_RISK[risk]),name,e.tag);c.append(head,sum);
+ const t=d.detail||{},ids=Array.isArray(t.ids)?t.ids.filter(Number.isInteger):[];
+ const where=[Number.isInteger(t.slideId)?'幻灯片 ID '+t.slideId:'',ids.length?'对象 '+ids.map(i=>'#'+i).join(' '):'',Number.isInteger(t.refNo)?'引用 @'+t.refNo:''].filter(Boolean);
+ if(where.length)c.append(el('small','where','目标：'+where.join('　·　')));
+ if(risk==='script'||(typeof d.script==='string'&&d.script)){
+  const pre=el('pre','script',typeof d.script==='string'?d.script:'');
+  pre.tabIndex=0;pre.setAttribute('role','region');pre.setAttribute('aria-label','将执行的脚本全文');c.append(pre);
+  if(!pre.textContent)c.append(el('small','warn','未收到脚本全文，建议拒绝。'));
+ }
+ if(risk==='script')c.append(el('small','note','具本机用户权限，外部副作用不可回退'));
+ if(typeof d.warning==='string'&&d.warning)c.append(el('small','warn',d.warning));
+ if(risk!=='regular')c.append(el('strong','always','每次都需确认。'));
+ const bar=el('div','permBtns');
+ const mk=(label,decision,css='')=>{const b=el('button',css,label);b.type='button';b.onclick=()=>permDecide(e,decision);e.btns.push(b);bar.append(b);};
+ mk('允许一次','allow_once');
+ if(risk==='regular'&&d.canCopyAllow===true)mk('本次副本放行','copy_allow');
+ mk('拒绝','deny','deny');
+ c.append(bar);permCards.set(d.id,e);$('conversation').append(c);show('empty',false);permTag();scrollEnd();
+}
+async function permDecide(e,decision){
+ if(e.state!=='pending')return;
+ e.state='sending';for(const b of e.btns)b.disabled=true;
+ try{
+  const r=await request('permission_decide',{id:e.id,decision});
+  if(r?.ok!==true)throw Error('主机未确认这项决定，请重试或拒绝。');
+  if(e.state==='cancelled')return;
+  e.state='done';
+  const voided=decision!=='deny'&&r.allowed===false;
+  e.el.replaceChildren(el('small','permLog',(voided?'授权已作废（'+(r.reason||'绑定已变化')+'）':PERM_DONE[decision])+' · '+e.title));
+  e.el.classList.add('done');e.el.removeAttribute('role');e.el.removeAttribute('aria-labelledby');e.el.removeAttribute('aria-describedby');e.el.setAttribute('aria-label','权限记录');
+  if(decision==='copy_allow'&&!voided){status={...status,permission:{...perm(),copyAllow:true}};updateMode();}
+ }catch(err){
+  if(e.state==='sending'){e.state='pending';for(const b of e.btns)b.disabled=false;}
+  notice(err,true);
+ }finally{permTag();}
+}
+function permissionCancel(d){
+ const e=permCards.get(d?.id);
+ if(!e||e.state==='done'||e.state==='cancelled')return;
+ e.state='cancelled';for(const b of e.btns)b.disabled=true;
+ e.el.classList.add('cancelled');e.tag.textContent='已取消';permTag();
+}
+const permissionsEnd=()=>{for(const e of permCards.values())permissionCancel(e);};
+function permissionState(d){
+ status={...status,permission:{...perm(),copyAllow:!!d?.copyAllow}};updateMode();
+ if(!d?.copyAllow&&d?.reason)notice('副本放行已关闭：'+d.reason);
+}
+function fullDialog(){
+ const d=$('fullDlg'),input=$('fullConfirm'),go=$('fullGo');
+ input.value='';go.disabled=true;d.returnValue='cancel';input.oninput=()=>{go.disabled=input.value!==FULL_CONFIRM;};
+ return new Promise(resolve=>{d.onclose=()=>resolve(d.returnValue==='yes'&&input.value===FULL_CONFIRM);d.showModal();});
+}
+async function fullSwitch(){
+ const sw=$('fullSwitch');
+ try{
+  if(!sw.checked)return await setPermission('permission_full_tools',{enable:false,confirm:''});
+  sw.checked=false;
+  if(await fullDialog())await setPermission('permission_full_tools',{enable:true,confirm:FULL_CONFIRM});
+ }finally{$('fullConfirm').value='';onOff('fullSwitch',!!perm().fullTools);}
 }
 async function push({payload:p}){
  if(p.event==='selection')observe(p.data);
@@ -383,7 +638,13 @@ async function push({payload:p}){
  }
  if(p.event==='docking')refreshDock(p.data);
  if(p.event==='warning')notice(p.data,true);
- if(p.event==='disconnect'){refs=[];updateSource(null);updateStatus({...status,path:null,bound:false});observe(null,true);notice(p.data,true);}
+ if(p.event==='optical')opticalEvent(p.data);
+ if(p.event==='tweak')showTweak(p.data);
+ if(p.event==='overload')overloadCard(p.data);
+ if(p.event==='permission')permissionCard(p.data);
+ if(p.event==='permission_cancel')permissionCancel(p.data);
+ if(p.event==='permission_state')permissionState(p.data);
+ if(p.event==='disconnect'){permissionsEnd();hideTweak();refs=[];updateSource(null);updateStatus({...status,path:null,bound:false});observe(null,true);notice(p.data,true);}
  if(p.event==='progress'&&progress){
   if(p.data.script)scripts.push(p.data.script);
   if(p.data.op){steps.push(p.data.op);progress.textContent=(titles[p.data.op]||'操作 PowerPoint')+'…';}
@@ -418,11 +679,24 @@ async function init(){
    if(key==='rows')rows=null;else if(key==='image')imagePath=null;else if(key.startsWith('data'))dataRefs.splice(Number(key.slice(4)),1);else refs.splice(Number(key),1);
    renderRefs();return;
   }
-  if(id&&!['files','attachMenu'].includes(id))dispatch(id);
+  if(id&&!MENUS.includes(id))dispatch(id);
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape')menus();});
  $('ask').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!running)dispatch('send');}};
- $('localTab').onchange=()=>localNames();$('allow').onchange=updateMode;$('ask').oninput=resize;$('grid').oninput=range;$('source').onchange=renderRefs;
+ $('profileMenu').onclick=e=>e.stopPropagation();
+ $('quick').onkeydown=e=>{
+  const k={ArrowRight:1,ArrowLeft:-1}[e.key],bs=[...$('quick').querySelectorAll(':scope>button:not(:disabled)')],i=bs.indexOf(document.activeElement);
+  if(k&&i>=0){e.preventDefault();bs[(i+k+bs.length)%bs.length].focus();}
+ };
+ $('copyChip').onclick=guard(()=>setPermission('permission_revoke'));
+ $('fullSwitch').onchange=guard(fullSwitch);
+ $('tweakYes').onclick=guard(()=>tweakAnswer(true));$('tweakNo').onclick=guard(()=>tweakAnswer(false));
+ $('opticalStop').onclick=()=>{
+  if(stripDone)return show('opticalStrip',false);
+  $('opticalStop').disabled=true;text('opticalDetail','正在取消…');
+  request('optical_cancel').catch(e=>{notice(e,true);$('opticalStop').disabled=false;});
+ };
+ $('localTab').onchange=()=>localNames();$('allow').onchange=e=>{if(e.target.name==='mode'){chosen=e.target.value;updateMode();}};$('ask').oninput=resize;$('grid').oninput=range;$('source').onchange=renderRefs;
  $('ask').onpaste=e=>{
   const raw=e.clipboardData.getData('text/plain');
   if(!raw.includes('\t')||running)return;
@@ -444,7 +718,7 @@ async function init(){
   if(!/\.pptx$/i.test(path))return notice('请拖入 .pptx、.xlsx、PNG 或 JPG。',true);
   working=true;try{await load('open',path,true);}catch(e){notice(e,true);updateStatus(await request('status'));}finally{working=false;}
  });
- updateStatus(await request('status'));defaults();onOff('allow',$('edit').checked);updateMode();following=$('split').checked;resetInputs();
+ updateStatus(await request('status'));await refreshStyles();defaults();updateMode();following=$('split').checked;resetInputs();
  if(status.bound)await load('reconnect');
  const tools=await request('tools');text('count','MCP 工具 · '+tools.length+' 项');text('tools',tools.map(t=>t.name).join(' · '));
 }

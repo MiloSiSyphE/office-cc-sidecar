@@ -1,0 +1,29 @@
+# PowerPoint Live v2.1 骨架 · 待实机验证清单
+
+本批在 macOS 上用 .NET 8 做了离线验证（见 SPEC.md「v2.1」与各自检）。下列项目依赖 Windows 桌面 PowerPoint、dotnet/Tauri 构建或真实 Claude Code，尚未验证。每项结论请标明实机、模拟或文件检查。
+
+| 编号 | 项目 | 为什么离线测不了 | 通过条件 |
+| --- | --- | --- | --- |
+| W-01 | `OpticalHost.Cloner` 在已固定的工作副本上 `SaveCopyAs` 影子副本 | 需要真实 Presentation | 生成的 .pptx 可由 `ShadowDeck.ReadSlide` 读取，原稿未被标记为已修改 |
+| W-02 | `OpticalHost.Renderer` 无窗口只读打开影子副本并 `Slide.Export` | 需要真实 PowerPoint | PNG 尺寸与页面宽高比一致，前台窗口、选区、`Presentations.Count` 在导出前后不变 |
+| W-03 | `OpticalHost.Writer` 一次批量写回并读回，含失败还原 | 需要真实 COM 对象与注入失败 | 读回与方案一致，注入中途失败后对象回到写前位置，撤回可恢复 |
+| W-04 | `ReadLive` 的字号与类型读取（占位符、混合字号、组合、旋转、表格、图表） | 对象模型细节 | 与 `ShadowDeck.ReadSlide` 对同一页的读数在 0.5 pt 内一致 |
+| W-05 | 后台线程经 `Program.OnSta` 回到 STA，期间选区轮询与取消 | 真实消息泵 | 高级光学对齐运行中取消，原稿零写入，无残留影子文件与 PNG |
+| W-06 | 演算期间用户修改当前页 | 需要真实交互 | 返回 `stale`，不写入，不落到前台其他文稿 |
+| W-07 | 放映、母版视图、受保护视图期间的 Fast Pass 与 Deep Pass | 宿主状态 | 暂停写入，回到编辑窗口后复核 |
+| W-08 | 本机 Claude Code 只读调用：文本综合与单图评审 | 需要已登录的 CLI 与网络 | 不要求 API Key，不改全局配置，评审后临时 PNG 已删除，工具列表仅含 Read |
+| W-09 | 多选 .pptx 对话框 `picker_many` | Rust 与 Win32 | 选 3 个文件返回 3 个路径，超过 5 个被拒绝，扩展名校验有效 |
+| W-10 | 悬浮工具栏在 438 px 窄窗与 DPI 缩放下的显示、四阶段进度、确认条与澄清卡 | 真实 WebView2 | 不遮挡对话，键盘可达，辅助技术可读 |
+| W-11 | 人工微调捕获：应用方案后手动拖动，确认后样式版本递增，可回滚 | 真实手动操作 | 轮询无抖动误报，确认后 `profile.version` +1，回滚后指标恢复 |
+| W-12 | 信息过载熔断：构造 14 个长文本框的页面 | 真实宿主验证零写入 | 弹出四选项卡，原稿未改动，拆分与精简以对话回合执行 |
+| W-13 | `dotnet publish`、Windows 上的 `cargo build/test`、`python package.py` | 本机为 macOS，Rust 只在 /tmp 对 Windows 目标做过 `cargo check` 交叉检查 | 构建与既有测试全绿，包含 Job Object 的 Windows 单元测试 |
+| W-14 | 真实 PowerPoint 渲染与 `ShadowDeck` 几何一致性（字体替换、自动缩放文本） | 渲染引擎差异 | 文字溢出估计偏保守，不产生新的越界 |
+| W-15 | 真实 Claude Code 的双向 stream-json：`--permission-prompt-tool stdio` 下的 `can_use_tool` 与 `control_cancel_request`，`updatedInput` 与 deny 的实际语义 | 离线只用脚本化替身，未连接真实 CLI | 受控编辑下只读不弹卡，写入弹卡，拒绝后模型不重试同一操作，取消回合时卡被撤回 |
+| W-16 | 审批后真实 PowerPoint 写入：允许一次后只执行一次，二次调用被拒；副本放行覆盖常规写入但不覆盖删除 | 需要真实 COM | 读回与审批一致，拒绝与取消零写入，回退点有效 |
+| W-17 | 切换文稿、关闭、另存、回退后副本放行立即清零，卡片提示可见 | 需要真实窗口与绑定变化 | 清零后同一工具重新弹卡，旧批准不能转发到新绑定 |
+| W-18 | `powershell_com` 审批卡显示完整脚本，拒绝后无任何副作用，超时与取消时进程树被回收（`Kill(entireProcessTree)`） | 需要 Windows PowerShell 5.1 | 脚本子进程及其后代全部消失，无遗留 powershell.exe |
+| W-19 | Job Object：用 `taskkill /F` 结束侧栏后，PowerPointComBridge、claude 与 powershell 进程被回收，用户的 PowerPoint 与 Excel 进程不受影响；在已有 Job 的环境（IDE、CI）中嵌套 Job 的行为 | 需要 Windows | 后代进程全部退出，Office 进程与文稿保持打开 |
+| W-20 | 显式全工具：设置中强警示确认、界面与日志的区分，逐轮再确认 | 真实 WebView2 与 Claude | 默认关闭，启用后每轮仍需确认，日志 `mode=full_tools` |
+| W-21 | 审批卡在 438 px 与 355 px 窄窗下的显示，`Contact：Milo Zhuang` 完整可见，与过载卡、微调确认条、悬浮工具栏共存 | 真实 WebView2 | 不遮挡对话与署名，键盘可达，默认焦点不在允许按钮 |
+
+未覆盖的已知边界：文本溢出为保守估计，不测量真实字形宽度；混合字号文本框写回时统一为方案字号；组合、旋转形状视为锁定不移动；精简文案与拆分页由对话回合交给 Agent 执行，骨架只生成指令与分组建议。

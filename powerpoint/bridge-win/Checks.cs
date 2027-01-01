@@ -5,6 +5,7 @@ internal static class Checks
 {
     public static void Run(){
         int charts=Charts.SelfTest();int layout=Layout.SelfTest();
+        int style=StyleChecks.Run(),solver=SolverChecks.Run(),shadow=ShadowChecks.Run(),optical=OpticalChecks.Run(),security=SecurityChecks.Run();
         int total=0;
         void Check(bool expr){if(!expr)throw new Exception($"check #{total+1} failed");total++;}
         string Rpc(string s)=>Wire.Dump(Mcp.Respond(JsonNode.Parse(s)!.AsObject(),(op,a)=>new{op,a}));
@@ -122,7 +123,8 @@ internal static class Checks
             var o=Wire.Obj(item);var schema=o["inputSchema"]!;
             Check(schema["required"]!.AsArray().All(f=>schema["properties"]![f!.ToString()]!=null));
         }
-        Wire.Send(new{ok=true,charts,layout,protocol=total,tools=Mcp.Ops.Count});
+        Check(Mcp.Ops["style_fast_apply"].write&&Mcp.Ops["optical_align"].write&&!Mcp.Ops["style_profile_read"].write);
+        Wire.Send(new{ok=true,charts,layout,style,solver,shadow,optical,security,protocol=total,tools=Mcp.Ops.Count});
     }
 
     static void CheckAnchorContent(Action<bool> check){

@@ -15,11 +15,11 @@ assert len(items)==6
 assert items[0]['error']['code']==-32700
 assert items[1]['result']['protocolVersion']=='2025-06-18'
 tools={o['name']:o for o in items[2]['result']['tools']}
-assert len(tools)==56
+assert len(tools)==59
 assert tools["powershell_com"]["inputSchema"]["required"]==["script"]
 assert tools["layout_align"]["inputSchema"]["properties"]["refNo"]["type"]=="integer"
 assert run("--mcp",[msg(8,"tools/call",dict(name="powershell_com",arguments=dict(script="1+1")))])[0]["result"]["isError"]
-for name in ['excel_pair','chart_sync','chart_create','excel_blank','layout_align','layout_preview','chart_detail','template_read','template_add','template_reuse','preferences_read','style_saved_apply','excel_open']:
+for name in ['excel_pair','chart_sync','chart_create','excel_blank','layout_align','layout_preview','chart_detail','template_read','template_add','template_reuse','preferences_read','style_saved_apply','excel_open','style_profile_read','style_fast_apply','optical_align']:
     assert name in tools
 assert tools['excel_pair']['inputSchema']['required']==['rows']
 assert 'seriesName' in tools['chart_detail']['inputSchema']['properties']
@@ -27,10 +27,12 @@ assert run('--mcp',[msg(9,'tools/call',dict(name='slide_read',arguments={}))])[0
 assert 'rows' not in tools['chart_detail']['inputSchema']['properties']
 assert items[3]['result']['isError'] and items[4]['error']['code']==-32602 and items[5]['result']=={}
 def request(i,op,**args):return dict(id=str(i),op=op,args=args)
-items=run('--host',[request(1,'status'),request(2,'tools'),request(3,'chart_create'),request(4,'cancel')])
-assert items[0]['result']['bound']==False and len(items[1]['result'])==len(tools)
+items=run('--host',[request(1,'status'),request(2,'tools'),request(3,'chart_create'),request(4,'cancel'),request(5,'permission_decide',id='none',decision='allow_once'),request(6,'permission_full_tools',enable=True,confirm='yes'),request(7,'permission_revoke')])
+assert items[0]['result']['bound']==False and len(items[1]['result'])==len(tools)==59
 assert not items[2]['ok'] and '文稿' in items[2]['error']
 assert items[3]['result']['cancelled']
+assert items[0]['result']['permission']=={'mode':'controlled','copyAllow':False,'fullTools':False}
+assert not items[4]['ok'] and not items[5]['ok'] and items[6]['result']['copyAllow']==False
 print('MCP and host protocol verified:',len(tools),'tools')
 def workbook(deck):
     slide=ET.fromstring(deck.read('ppt/slides/slide1.xml'))

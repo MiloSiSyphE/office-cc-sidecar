@@ -1,0 +1,130 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+
+internal static class SolverChecks
+{
+    public static int Run()
+    {
+        int n = 0;
+        void Check(bool ok, string what) { if (!ok) throw new Exception($"solver check failed: {what}"); n++; }
+        var slide = new Slide2D(720, 405, []);
+        var limits = Constraints.Default(720, 405) with { MinFontPt = 12, MinGap = 6 };
+        double cw = 720.0 / 24, ch = 405.0 / 16;
+        bool OnGrid(double v, double cell) => Math.Abs(v / cell - Math.Round(v / cell)) < 1e-6;
+
+        // ---- Fast Pass ----
+        var rough = new Slide2D(720, 405, [
+            new ShapeBox(1, "title", 41, 29, 301, 52, 28, 20),
+            new ShapeBox(2, "body", 47, 101, 297, 143, 18, 80),
+            new ShapeBox(3, "chart", 383, 98, 290, 171, 0, 0),
+            new ShapeBox(4, "text", 100, 300, 120, 30, 14, 10, Locked: true),
+            new ShapeBox(5, "picture", 0, 0, 720, 405, 0, 0)]);
+        var snap = GridSnap.Snap(rough, limits);
+        var snapped = PlanOps.Apply(rough, snap);
+        foreach (var m in snap.Moves)
+        {
+            Check(OnGrid(m.X, cw) && OnGrid(m.Y, ch) && OnGrid(m.X + m.W, cw) && OnGrid(m.Y + m.H, ch), $"shape {m.Id} lands on 24x16 lines");
+            Check(m.FontPt == 0, "fast pass never changes fonts");
+            Check(m.X >= limits.MarginLeft - 1e-6 && m.Y >= limits.MarginTop - 1e-6 && m.X + m.W <= 720 - limits.MarginRight + 1e-6 && m.Y + m.H <= 405 - limits.MarginBottom + 1e-6, "inside safe area");
+        }
+        Check(snap.Moves.All(m => m.Id is not (4 or 5)), "locked shape and backdrop are untouched");
+        Check(GridSnap.Snap(snapped, limits).Moves.Count == 0, "snap is idempotent");
+        Check(GridSnap.Snap(rough, limits).Moves.SequenceEqual(snap.Moves), "snap is deterministic");
+        Check(Verifier.Check(snapped, limits, 10).All(v => v.Type != "overlap"), "snap creates no overlap");
+        var close = new Slide2D(720, 405, [new ShapeBox(1, "text", 40, 100, 149, 60, 14, 5), new ShapeBox(2, "text", 189.5, 100, 140, 60, 14, 5)]);
+        Check(Verifier.Check(PlanOps.Apply(close, GridSnap.Snap(close, limits)), limits, 10).All(v => v.Type != "overlap"), "rounding overlap is repaired");
+        var rnd = new Random(7);
+        var many = new Slide2D(720, 405, Enumerable.Range(1, 300).Select(i => new ShapeBox(i, "shape", rnd.Next(36, 600), rnd.Next(24, 330), rnd.Next(20, 90), rnd.Next(10, 50))).ToList());
+        var clock = Stopwatch.StartNew();
+        GridSnap.Snap(many, limits);
+        Check(clock.ElapsedMilliseconds < 500, "300 shapes snap quickly");
+
+        // ---- Verifier ----
+        var bad = new Slide2D(720, 405, [
+            new ShapeBox(1, "text", 10, 100, 200, 30, 14, 10), new ShapeBox(2, "text", 100, 110, 200, 30, 14, 10),
+            new ShapeBox(3, "text", 300, 300, 100, 20, 9, 200)]);
+        var types = Verifier.Check(bad, limits, 10).Select(v => v.Type).ToHashSet();
+        Check(types.IsSupersetOf(["margin", "overlap", "font", "overflow"]), "verifier reports every constraint type");
+        Check(Verifier.Check(new Slide2D(720, 405, [new ShapeBox(1, "picture", 0, 0, 720, 405), new ShapeBox(2, "text", 100, 100, 200, 40, 14, 10)]), limits, 10).Count == 0, "backdrop is not an overlap");
+
+        // ---- Solver property test ----
+        int solved = 0, tripped = 0;
+        for (int seed = 0; seed < 200; seed++)
+        {
+            var r = new Random(seed);
+            int count = r.Next(2, 14);
+            var boxes = Enumerable.Range(1, count).Select(i =>
+            {
+                bool text = r.Next(3) > 0;
+                return new ShapeBox(i, text ? "text" : "shape", r.Next(0, 640), r.Next(0, 360), r.Next(60, 300), r.Next(20, 120), text ? r.Next(12, 30) : 0, text ? r.Next(5, 90) : 0, r.Next(12) == 0);
+            }).ToList();
+            var s = new Slide2D(720, 405, boxes);
+            var res = LayoutSolver.Solve(s, limits, new SolverOptions());
+            if (res.Solved)
+            {
+                solved++;
+                var after = PlanOps.Apply(s, res.Plan);
+                var left = Verifier.Check(after, limits, 10);
+                Check(left.Count == 0, $"seed {seed}: solved plan passes verifier ({string.Join(",", left.Select(v => v.Type))})");
+                Check(res.Plan.Moves.All(m => !boxes.First(b => b.Id == m.Id).Locked), $"seed {seed}: locked shapes untouched");
+                Check(res.Plan.Moves.All(m => m.FontPt == 0 || m.FontPt >= limits.MinFontPt - 1e-6), $"seed {seed}: font floor respected");
+            }
+            else
+            {
+                tripped++;
+                Check(res.Overload != null && res.Plan.Moves.Count == 0, $"seed {seed}: breaker gives card and empty plan");
+                Check(res.Iterations <= new SolverOptions().MaxIterations, $"seed {seed}: iteration budget");
+            }
+        }
+        Check(solved > 50 && tripped > 0, $"property test exercises both outcomes ({solved} solved, {tripped} overload)");
+
+        // ---- Circuit breaker ----
+        var dense = new Slide2D(720, 405, Enumerable.Range(1, 24).Select(i => new ShapeBox(i, "text", 40, 30 + i * 10, 300, 30, 18, 80)).ToList());
+        var denseLimits = limits with { MinFontPt = 18 };
+        var tripResult = LayoutSolver.Solve(dense, denseLimits, new SolverOptions());
+        Check(!tripResult.Solved && tripResult.Iterations == 0 && tripResult.Plan.Moves.Count == 0 && tripResult.Overload != null, "necessary-condition breaker trips instantly");
+        var stuck = new Slide2D(720, 405, [new ShapeBox(1, "text", 100, 100, 200, 60, 14, 10, true), new ShapeBox(2, "text", 150, 120, 200, 60, 14, 10, true), new ShapeBox(3, "text", 400, 100, 100, 40, 14, 10)]);
+        var stuckResult = LayoutSolver.Solve(stuck, limits, new SolverOptions());
+        Check(stuckResult.Solved, "overlap between two locked shapes is not the solver's problem");
+        var wedge = new Slide2D(720, 405, [new ShapeBox(1, "text", 36, 24, 464, 357, 14, 10, true), new ShapeBox(2, "text", 100, 100, 640, 40, 12, 10)]);
+        var wedged = LayoutSolver.Solve(wedge, limits, new SolverOptions { NoProgressLimit = 3 });
+        Check(!wedged.Solved && wedged.Iterations <= 6 && wedged.Overload != null && wedged.Plan.Moves.Count == 0, "no-progress breaker stops early");
+
+        // ---- Hints ----
+        var calm = new Slide2D(720, 405, [new ShapeBox(1, "text", 100, 100, 200, 40, 14, 10), new ShapeBox(2, "text", 400, 100, 200, 40, 14, 10)]);
+        var hint = LayoutSolver.Solve(calm, limits, new SolverOptions(), [new CriticHint(1, 20, 0, 0, 0, 1, "nudge"), new CriticHint(2, 0, 400, 0, 0, 1, "off page"), new CriticHint(99, 1, 1, 0, 0, 1, "ghost")]);
+        Check(hint.Solved && hint.Plan.Moves.Any(m => m.Id == 1 && Math.Abs(m.X - 120) < 1e-6), "benign hint is applied");
+        Check(hint.DroppedHintIds.Contains(2) && hint.DroppedHintIds.Contains(99) && !hint.Plan.Moves.Any(m => m.Id == 2), "hint that breaks a hard limit or targets nothing is dropped");
+
+        // ---- Overload card ----
+        var json = tripResult.Overload!.ToJson();
+        var ids = json["options"]!.AsArray().Select(o => o!["id"]!.ToString()).ToArray();
+        Check(json["kind"]!.ToString() == "overload" && json["reason"]!.ToString().Length > 0 && json["metrics"]!["boxes"]!.GetValue<int>() == 24, "card json shape");
+        Check(ids.First() == "condense" && ids[1] == "split" && ids.Last() == "cancel", "card option order");
+        var hopeless = new Slide2D(720, 405, Enumerable.Range(1, 60).Select(i => new ShapeBox(i, "text", 40, 30 + i * 5, 300, 30, 18, 80)).ToList());
+        var hopelessCard = LayoutSolver.Solve(hopeless, denseLimits, new SolverOptions()).Overload!;
+        Check(hopelessCard.Options.All(o => o.Id != "relax_font"), "relax_font omitted when even the hard floor cannot fit");
+        var relaxable = new Slide2D(720, 405, Enumerable.Range(1, 11).Select(i => new ShapeBox(i, "text", 40, 30 + i * 8, 640, 40, 20, 110)).ToList());
+        var relaxLimits = limits with { MinFontPt = 20 };
+        var relaxResult = LayoutSolver.Solve(relaxable, relaxLimits, new SolverOptions());
+        Check(!relaxResult.Solved && relaxResult.Overload!.Options.Any(o => o.Id == "relax_font"), "relax_font offered when a lower floor is feasible");
+        var suggested = relaxResult.Overload!.Options.First(o => o.Id == "relax_font").Detail!["suggestedMinFontPt"]!.GetValue<double>();
+        Check(suggested >= 10 && suggested < 20, "suggested floor is between the hard floor and the current one");
+        var retry = OverloadCard.Resolve("relax_font", relaxable, relaxLimits);
+        Check(retry.Retry != null && Verifier.Check(PlanOps.Apply(relaxable, retry.Retry), relaxLimits with { MinFontPt = suggested }, 10).Count == 0, "relax_font resolves to a verified retry plan");
+
+        var split = tripResult.Overload!.Options.First(o => o.Id == "split").Detail!;
+        var p1 = split["page1"]!.AsArray().Select(x => x!.GetValue<int>()).ToList(); var p2 = split["page2"]!.AsArray().Select(x => x!.GetValue<int>()).ToList();
+        Check(p1.Intersect(p2).Count() == 0 && p1.Concat(p2).Order().SequenceEqual(Enumerable.Range(1, 24)) && p1.Count > 0 && p2.Count > 0, "split is a disjoint cover of text ids");
+        var titled = new Slide2D(720, 405, [new ShapeBox(1, "text", 40, 200, 300, 40, 14, 50), new ShapeBox(2, "title", 40, 30, 300, 40, 28, 12), new ShapeBox(3, "text", 40, 100, 300, 40, 14, 50)]);
+        var titlePart = OverloadCard.Build(titled, limits, new SolverOptions(), []).Options.First(o => o.Id == "split").Detail!;
+        Check(titlePart["page1"]!.AsArray().Any(x => x!.GetValue<int>() == 2), "title stays on page 1");
+        var condense = OverloadCard.Resolve("condense", dense, denseLimits);
+        Check(condense.FollowUpPrompt!.Contains("#1") && condense.Retry == null, "condense hands a prompt to the agent");
+        Check(OverloadCard.Resolve("split", dense, denseLimits).FollowUpPrompt!.Contains("slide_duplicate"), "split hands a prompt to the agent");
+        var cancel = OverloadCard.Resolve("cancel", dense, denseLimits);
+        Check(cancel.Action == "cancel" && cancel.Retry == null && cancel.FollowUpPrompt == null, "cancel has no side effects");
+        try { OverloadCard.Resolve("nope", dense, denseLimits); Check(false, "unknown option"); } catch (ArgumentException) { Check(true, "unknown option rejected"); }
+        return n;
+    }
+}

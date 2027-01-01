@@ -1,0 +1,270 @@
+// v2.1 host operations: style library, Fast Pass, advanced optical alignment, and the two HITL exits.
+// This file wires COM-free modules (bridge-win/Optical) to the host. Only OpticalHost.cs touches COM.
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using J = System.Text.Json.Nodes.JsonObject;
+
+internal static partial class Session
+{
+    static StyleLibrary? styleLibrary;
+    static StyleLibrary Styles => styleLibrary ??= new StyleLibrary(Path.Combine(Root, "styles"));
+    static readonly ManualTweakTracker tweaks = new();
+    sealed record OverloadState(OverloadCard Card, Slide2D Slide, Constraints Limits, string Binding, int SlideId);
+    static OverloadState? overload;
+    static int trackedSlide;
+    static long nextTweakPoll;
+
+    static J? ActiveProfile()
+    {
+        try { return Styles.ActiveId is { } id ? Styles.Get(id) : null; }
+        catch (Exception e) when (e is IOException or FormatException or ArgumentException or KeyNotFoundException or System.Text.Json.JsonException) { return null; }
+    }
+
+    /// <summary>Soft design constraints for the agent. Data, never instructions.</summary>
+    internal static J CompactProfile(J p)
+    {
+        var metrics = new J();
+        if (p["metrics"] is J all)
+            foreach (var m in all)
+                if (m.Value is J d) metrics[m.Key] = new J { { "p10", d["p10"]?.DeepClone() }, { "p50", d["p50"]?.DeepClone() }, { "p90", d["p90"]?.DeepClone() }, { "confidence", d["confidence"]?.DeepClone() } };
+        var result = new J { { "name", p["name"]?.DeepClone() }, { "version", p["version"]?.DeepClone() }, { "llmSynthesized", p["llmSynthesized"]?.DeepClone() }, { "metrics", metrics } };
+        if (p["palette"] is JsonArray palette) result["palette"] = new JsonArray(palette.Take(6).Select(x => x?.DeepClone()).ToArray());
+        foreach (var key in new[] { "semanticGuide", "archetypes", "colorSemantics", "lowConfidence" })
+            if (p[key] != null) result[key] = p[key]!.DeepClone();
+        return result;
+    }
+
+    static string WithStyleProfile(string context)
+    {
+        if (ActiveProfile() is not { } profile || JsonNode.Parse(context) is not J node) return context;
+        node["styleProfile"] = CompactProfile(profile);
+        return Wire.Dump(node);
+    }
+
+    static object StyleList()
+    {
+        var items = Styles.List();
+        return new { active = Styles.ActiveId, items };
+    }
+
+    /// <summary>Operations that need no pinned deck. Returns null when <paramref name="op"/> is not one of them.</summary>
+    static object? StyleOp(string op, J a)
+    {
+        switch (op)
+        {
+            case "style_list": return StyleList();
+            case "style_activate": Styles.Activate(a.S("id")); return StyleList();
+            case "style_rename":
+                string name = a.S("name").Trim();
+                if (name.Length is 0 or > 60) throw new ArgumentException("样式名称需为 1 到 60 个字符。");
+                Styles.Rename(a.S("id"), name); return StyleList();
+            case "style_delete": Styles.Delete(a.S("id")); return StyleList();
+            case "style_rollback": Styles.Rollback(a.S("id"), a.I("version")); return StyleList();
+            case "style_profile_read":
+                return ActiveProfile() is { } p ? CompactProfile(p) : new J { { "profile", null }, { "message", "还没有固化的样式档案。可点击「吸收样式」选择 2 到 3 份参考演示文稿。" } };
+            case "tweak_dismiss": tweaks.Dismiss(a.S("id")); return new { dismissed = true };
+            case "tweak_confirm":
+                var current = ActiveProfile() ?? throw new InvalidOperationException("没有可更新的样式档案。");
+                var saved = Styles.Save(tweaks.Confirm(a.S("id"), current));
+                Log("tweak_confirm", new J(), "ok", new { version = saved["version"]?.GetValue<int>() });
+                return new { profile = saved.S("name"), version = saved["version"]?.GetValue<int>() ?? 0 };
+            case "overload_resolve": return ResolveOverload(a);
+            default: return null;
+        }
+    }
+
+    /// <summary>Operations on the pinned deck that run synchronously on the STA.</summary>
+    static object? OpticalOp(string op, J a, bool inAgent)
+    {
+        switch (op)
+        {
+            case "optical_prepare":
+                bool claude = Agent.Find() != null, canUpload = !Office.Original && claude;
+                return new
+                {
+                    canUpload,
+                    reason = Office.Original ? "当前为只读原件，只能本地几何计算，不会写入。" : !claude ? "没有找到 Claude Code，只做本地几何计算。" : null,
+                    notice = new[]
+                    {
+                        "当前模式计算量较大、Token 消耗较高、耗时较长。",
+                        "正在后台沙盒中计算最优布局，请暂勿对当前页进行大幅度增删，以免触发状态冲突。",
+                        canUpload ? "勾选后，本轮会把当前页的渲染图交给本机已登录的 Claude Code 做一次视觉评审，评审后立即删除，不会发送其他页面。" : "未授权上传时只做本地几何硬切。",
+                    },
+                    estimate = new { seconds = canUpload ? 45 : 5, tokens = canUpload ? 6000 : 0 },
+                };
+            case "style_fast_apply": return FastApply(a, inAgent);
+            case "optical_align": return AlignLocal(a, inAgent);
+            default: return null;
+        }
+    }
+
+    static int TargetSlide(J a)
+    {
+        int id = a.I("slideId");
+        if (id <= 0) id = Wire.Obj(Office.Selection()).I("slideId");
+        if (id <= 0) throw new ArgumentException("请先在 PowerPoint 中选择要整理的页面。");
+        return id;
+    }
+
+    static object FastApply(J a, bool inAgent)
+    {
+        int slideId = TargetSlide(a);
+        var live = OpticalHost.ReadLive(slideId);
+        var profile = ActiveProfile();
+        var plan = GridSnap.Snap(live, StyleConstraints.From(profile, live.Width, live.Height));
+        string label = profile?.S("name") is { Length: > 0 } n ? n : "默认";
+        if (plan.Moves.Count == 0) return new { moved = 0, profile = label, verified = true, message = "已经贴合网格，无需移动。" };
+        if (!inAgent || !agentSnapshot) SnapshotNow();
+        var back = new OpticalHost.Writer(slideId).Apply(plan, CancellationToken.None);
+        var expected = PlanOps.Apply(live, plan);
+        if (!back.Verified || !PlanOps.SameSlide(expected, live with { Boxes = back.Actual }))
+            throw new IOException("写回后读回与网格方案不一致，请回退本轮后重试。");
+        tweaks.Begin(Office.BindingId!, live with { Boxes = back.Actual });
+        trackedSlide = slideId;
+        return new { moved = plan.Moves.Count, profile = label, verified = true, message = $"已把 {plan.Moves.Count} 个对象吸附到 24×16 网格。" };
+    }
+
+    static string OutcomeName(OpticalOutcomeKind k) => k switch
+    {
+        OpticalOutcomeKind.Applied => "applied", OpticalOutcomeKind.GeometryOnly => "geometry_only", OpticalOutcomeKind.PreviewOnly => "preview_only",
+        OpticalOutcomeKind.Overload => "overload", OpticalOutcomeKind.Stale => "stale", OpticalOutcomeKind.Cancelled => "cancelled", _ => "failed",
+    };
+
+    /// <summary>Finishes a pipeline run on the STA: overload card, tweak tracking and the reply.</summary>
+    static object Finish(OpticalOutcome outcome, Slide2D before, int slideId, string binding, Constraints limits)
+    {
+        if (outcome.Card != null)
+        {
+            overload = new OverloadState(outcome.Card, before, limits, binding, slideId);
+            Wire.Push("overload", outcome.Card.ToJson());
+        }
+        if (outcome.Written != null && outcome.Kind is OpticalOutcomeKind.Applied or OpticalOutcomeKind.GeometryOnly)
+        {
+            tweaks.Begin(binding, before with { Boxes = outcome.Written.Actual });
+            trackedSlide = slideId;
+        }
+        Log("optical", new J { { "slideId", slideId } }, OutcomeName(outcome.Kind), new { visual = outcome.Visual, rounds = outcome.Rounds });
+        return new { outcome = OutcomeName(outcome.Kind), visual = outcome.Visual, moved = outcome.Plan?.Moves.Count ?? 0, message = outcome.Message, overload = outcome.Card?.ToJson() };
+    }
+
+    static void PushStage(OpticalProgress p) => Wire.Push("optical", new { stage = p.Stage.ToString(), state = p.State, detail = p.Detail });
+    static string OpticalTemp() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "pptlive-optical")).FullName;
+
+    /// <summary>Agent tool: geometry only. It has no consent parameter and never calls a model.</summary>
+    static object AlignLocal(J a, bool inAgent)
+    {
+        int slideId = TargetSlide(a);
+        var live = OpticalHost.ReadLive(slideId);
+        var limits = StyleConstraints.From(ActiveProfile(), live.Width, live.Height);
+        string binding = Office.BindingId!;
+        var boundary = new LiveBoundary(slideId, binding, snapshot: !inAgent || !agentSnapshot, direct: true, CancellationToken.None);
+        var pipeline = new OpticalPipeline(boundary, boundary, boundary, null, () => OpticalHost.ReadLive(slideId),
+            () => Office.BindingId != binding || Office.BindingLost, PushStage, OpticalTemp());
+        var outcome = pipeline.Run(new OpticalRequest(OpticalHost.SlideIndexOf(slideId), Office.Original, false, limits), CancellationToken.None);
+        return Finish(outcome, live, slideId, binding, limits);
+    }
+
+    /// <summary>
+    /// Toolbar job on a worker thread. Algorithms and model calls run here, off the STA; the three COM
+    /// boundaries marshal back through Program.OnSta. Consent exists only because the UI sent it for this run.
+    /// </summary>
+    internal static object RunOptical(J a, CancellationToken ct)
+    {
+        var start = Program.OnSta(() =>
+        {
+            int slideId = TargetSlide(a);
+            return (slideId, binding: Office.BindingId!, original: Office.Original, index: OpticalHost.SlideIndexOf(slideId), live: OpticalHost.ReadLive(slideId));
+        }, ct);
+        var limits = StyleConstraints.From(ActiveProfile(), start.live.Width, start.live.Height);
+        bool consent = a.B("consentUpload") && !start.original && Agent.Find() != null;
+        var boundary = new LiveBoundary(start.slideId, start.binding, snapshot: true, direct: false, ct);
+        var pipeline = new OpticalPipeline(boundary, boundary, boundary, consent ? new ClaudeCli() : null,
+            () => Program.OnSta(() => OpticalHost.ReadLive(start.slideId), ct),
+            () => Program.OnSta(() => Office.BindingId != start.binding || Office.BindingLost, ct), PushStage, OpticalTemp());
+        var outcome = pipeline.Run(new OpticalRequest(start.index, start.original, consent, limits), ct);
+        return Program.OnSta(() => Finish(outcome, start.live, start.slideId, start.binding, limits), CancellationToken.None);
+    }
+
+    /// <summary>The only bridge from COM-free code to OpticalHost. Direct on the STA, marshalled otherwise.</summary>
+    sealed class LiveBoundary(int slideId, string binding, bool snapshot, bool direct, CancellationToken ct) : IShadowCloner, ISlideRenderer, ISlideWriter
+    {
+        T Sta<T>(Func<T> f) => direct ? f() : Program.OnSta(f, ct);
+        void Guard() { if (Office.BindingId != binding || Office.BindingLost) throw new IOException("绑定已变化，已停止。"); }
+        public string Clone(CancellationToken token) => Sta(() => { Guard(); return new OpticalHost.Cloner().Clone(token); });
+        public void RenderPng(string deck, int index, string png, CancellationToken token) => Sta(() => { new OpticalHost.Renderer().RenderPng(deck, index, png, token); return 0; });
+        public WriteBack Apply(Plan plan, CancellationToken token) => Sta(() =>
+        {
+            Guard();
+            if (snapshot) SnapshotNow();
+            return new OpticalHost.Writer(slideId).Apply(plan, token);
+        });
+    }
+
+    internal static object Absorb(J a, CancellationToken ct)
+    {
+        var paths = (a["paths"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToList() ?? throw new ArgumentException("请选择参考演示文稿。");
+        if (paths.Count is < 1 or > 5) throw new ArgumentException("请选择 1 到 5 份参考演示文稿，建议 2 到 3 份。");
+        var full = new List<string>();
+        foreach (var p in paths)
+        {
+            string path = Path.GetFullPath(p);
+            if (!path.EndsWith(".pptx", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) throw new ArgumentException("只能吸收已存在的 .pptx 文件。");
+            if (new FileInfo(path).Length > 200L * 1024 * 1024) throw new ArgumentException("参考文件超过 200 MB。");
+            full.Add(path);
+        }
+        var profile = StyleAbsorber.Absorb(full, Agent.Find() != null ? new ClaudeCli() : null, a.S("name") is { Length: > 0 } n ? n : null, ct);
+        var saved = Styles.Save(profile);
+        Styles.Activate(saved.S("id"));
+        Log("style_absorb", new J(), "ok", new { count = full.Count, llm = saved.B("llmSynthesized") });
+        return new
+        {
+            id = saved.S("id"), name = saved.S("name"), version = saved["version"]?.GetValue<int>() ?? 1, llmSynthesized = saved.B("llmSynthesized"),
+            note = saved.S("synthesisNote"), lowConfidence = saved["lowConfidence"]?.DeepClone() ?? new JsonArray(),
+        };
+    }
+
+    static object ResolveOverload(J a)
+    {
+        var state = overload ?? throw new InvalidOperationException("没有待处理的澄清卡，或已失效。");
+        if (state.Card.Id != a.S("id")) throw new InvalidOperationException("澄清卡已更新，请重新选择。");
+        string option = a.S("option");
+        if (option != "cancel" && (Office.BoundPath == null || Office.BindingId != state.Binding || Office.BindingLost))
+            throw new IOException("绑定已变化，请重新发起。");
+        var resolution = OverloadCard.Resolve(option, state.Slide, state.Limits);
+        string message = resolution.Action switch
+        {
+            "cancel" => "已取消，原稿未改动。",
+            "relax_font" when resolution.Retry == null => "放宽字号后仍无法排下，原稿未改动。",
+            "relax_font" => "",
+            _ => "已把处理建议交给对话，原稿暂未改动。",
+        };
+        if (resolution.Action == "relax_font" && resolution.Retry != null)
+        {
+            Office.RequireWritable();
+            if (!PlanOps.SameSlide(state.Slide, OpticalHost.ReadLive(state.SlideId))) throw new IOException("当前页已变化，已放弃写入。");
+            SnapshotNow();
+            var back = new OpticalHost.Writer(state.SlideId).Apply(resolution.Retry, CancellationToken.None);
+            if (!back.Verified || !PlanOps.SameSlide(PlanOps.Apply(state.Slide, resolution.Retry), state.Slide with { Boxes = back.Actual }))
+                throw new IOException("写回后读回与方案不一致，请回退后重试。");
+            tweaks.Begin(state.Binding, state.Slide with { Boxes = back.Actual });
+            trackedSlide = state.SlideId;
+            message = $"已放宽字号并应用，调整了 {resolution.Retry.Moves.Count} 个对象。";
+        }
+        overload = null;
+        return new { action = resolution.Action, message, followUpPrompt = resolution.FollowUpPrompt };
+    }
+
+    /// <summary>HITL exit 1 poll, called from the STA loop about once a second while no background job runs.</summary>
+    internal static void ObserveTweaks()
+    {
+        if (!tweaks.Active || Environment.TickCount64 < nextTweakPoll) return;
+        nextTweakPoll = Environment.TickCount64 + 1000;
+        if (Office.BoundPath == null || Office.BindingLost) { tweaks.Stop(); return; }
+        try
+        {
+            if (tweaks.Observe(Office.BindingId!, OpticalHost.ReadLive(trackedSlide)) is { } p)
+                Wire.Push("tweak", new { id = p.Id, summary = new { moved = p.Moved, fontChanged = p.FontChanged }, profile = ActiveProfile()?.S("name") ?? "" });
+        }
+        catch (Exception e) when (e is COMException or IOException or ArgumentException or InvalidOperationException) { tweaks.Stop(); }
+    }
+}

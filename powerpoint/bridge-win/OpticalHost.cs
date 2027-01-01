@@ -1,0 +1,132 @@
+// The ONLY COM-touching code of the v2.1 optical features. Everything in Optical/ is COM-free and reaches
+// PowerPoint solely through these three thin boundaries:
+//   1. SaveCopyAs   -> shadow copy            (IShadowCloner)
+//   2. Slide.Export -> off-screen PNG         (ISlideRenderer)
+//   3. one-shot batch write + readback        (ISlideWriter)
+// All members must run on the host STA. Background work marshals in via Program.OnSta.
+using System.Runtime.InteropServices;
+
+internal static class OpticalHost
+{
+    const int SaveAsOpenXml = 24;
+
+    public static int SlideIndexOf(int slideId) => (int)((dynamic)Office.BoundDocument()).Slides.FindBySlideID(slideId).SlideIndex;
+
+    /// <summary>Reads the pinned slide as plain geometry. Groups and rotated shapes are Locked (never moved).</summary>
+    public static Slide2D ReadLive(int slideId)
+    {
+        dynamic doc = Office.Doc();
+        dynamic slide = doc.Slides.FindBySlideID(slideId);
+        var boxes = new List<ShapeBox>();
+        for (int i = 1; i <= (int)slide.Shapes.Count; i++)
+        {
+            dynamic sh = slide.Shapes[i];
+            int type = (int)sh.Type;
+            string kind = "shape";
+            double font = 0; int chars = 0;
+            try
+            {
+                if (type == 14)
+                {
+                    int ph = (int)sh.PlaceholderFormat.Type;
+                    kind = ph is 1 or 3 ? "title" : ph is 2 or 4 or 7 ? "body" : "text";
+                }
+                else if (type == 3 || sh.HasChart != 0) kind = "chart";
+                else if (sh.HasTable != 0) kind = "table";
+                else if (type is 11 or 13) kind = "picture";
+                else if (type == 17) kind = "text";
+                if (sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0)
+                {
+                    dynamic range = sh.TextFrame.TextRange;
+                    chars = ((string)range.Text).Length;
+                    font = (double)range.Font.Size;
+                    if (font <= 0) font = (double)range.Runs[1].Font.Size; // mixed sizes report <=0; use the first run
+                }
+            }
+            catch (COMException) { }
+            bool locked = type == 6 || Math.Abs((double)sh.Rotation) > 0.01;
+            boxes.Add(new ShapeBox((int)sh.Id, kind, (double)sh.Left, (double)sh.Top, (double)sh.Width, (double)sh.Height, font, chars, locked));
+        }
+        return new Slide2D((double)doc.PageSetup.SlideWidth, (double)doc.PageSetup.SlideHeight, boxes);
+    }
+
+    public sealed class Cloner : IShadowCloner
+    {
+        public string Clone(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            string path = Path.Combine(Path.GetTempPath(), "pptlive-shadow-" + Guid.NewGuid().ToString("N") + ".pptx");
+            ((dynamic)Office.BoundDocument()).SaveCopyAs(path, SaveAsOpenXml);
+            return path;
+        }
+    }
+
+    /// <summary>Opens the shadow windowless and read-only, exports one slide, closes it. Never touches the pinned window.</summary>
+    public sealed class Renderer : ISlideRenderer
+    {
+        public void RenderPng(string deckPath, int slideIndex, string pngPath, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            dynamic shadow = Office.App().Presentations.Open(deckPath, -1, 0, 0);
+            try
+            {
+                double ratio = (double)shadow.PageSetup.SlideHeight / (double)shadow.PageSetup.SlideWidth;
+                shadow.Slides[slideIndex].Export(pngPath, "PNG", 1280, (int)Math.Round(1280 * ratio));
+            }
+            finally { try { shadow.Close(); } catch (COMException) { } }
+        }
+    }
+
+    /// <summary>
+    /// One-shot batch write. All targets are resolved and checked BEFORE the first write; if a COM write
+    /// still fails midway, the pre-image of the shapes already touched is restored best-effort.
+    /// </summary>
+    public sealed class Writer(int slideId) : ISlideWriter
+    {
+        public WriteBack Apply(Plan plan, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            Office.RequireWritable();
+            dynamic slide = ((dynamic)Office.Doc()).Slides.FindBySlideID(slideId);
+            var byId = new Dictionary<int, object>();
+            for (int i = 1; i <= (int)slide.Shapes.Count; i++) { dynamic sh = slide.Shapes[i]; byId[(int)sh.Id] = sh; }
+            var targets = new List<(Move move, dynamic shape, double[] before, double font)>();
+            foreach (var m in plan.Moves)
+            {
+                if (!byId.TryGetValue(m.Id, out var o)) throw new IOException($"目标对象 #{m.Id} 已不存在，未写入。");
+                dynamic sh = o;
+                if ((int)sh.Type == 6) throw new IOException($"对象 #{m.Id} 是组合，未写入。");
+                double font = 0;
+                try { if (sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0) font = (double)sh.TextFrame.TextRange.Font.Size; } catch (COMException) { }
+                targets.Add((m, sh, new[] { (double)sh.Left, (double)sh.Top, (double)sh.Width, (double)sh.Height }, font));
+            }
+            int done = 0;
+            try
+            {
+                foreach (var t in targets)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    dynamic sh = t.shape;
+                    sh.Left = (float)t.move.X; sh.Top = (float)t.move.Y; sh.Width = (float)t.move.W; sh.Height = (float)t.move.H;
+                    if (t.move.FontPt > 0 && sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0) sh.TextFrame.TextRange.Font.Size = (float)t.move.FontPt;
+                    done++;
+                }
+            }
+            catch (Exception e) when (e is COMException or OperationCanceledException)
+            {
+                foreach (var t in targets.Take(done + 1))
+                    try
+                    {
+                        dynamic sh = t.shape;
+                        sh.Left = (float)t.before[0]; sh.Top = (float)t.before[1]; sh.Width = (float)t.before[2]; sh.Height = (float)t.before[3];
+                        if (t.font > 0 && sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0) sh.TextFrame.TextRange.Font.Size = (float)t.font;
+                    }
+                    catch (COMException) { }
+                if (e is OperationCanceledException) throw;
+                throw new IOException("写回失败，已尽力还原本批改动：" + e.Message, e);
+            }
+            var actual = ReadLive(slideId);
+            return new WriteBack(true, actual.Boxes, $"{targets.Count} shapes");
+        }
+    }
+}
