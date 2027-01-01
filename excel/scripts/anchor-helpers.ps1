@@ -48,26 +48,41 @@ function Read-BindingPacket($Child,[int]$Timeout=60000) {
     } while ($packet.PSObject.Properties['progress'])
     return $packet
 }
-function Stop-BindingProcess($Child) {
+function Stop-BindingProcess($Child, [string]$BindingId = '') {
     if ($null -eq $Child) {return}
     try {
-        if (!$Child.HasExited) {
-            $Child.StandardInput.Close()
-            if (!$Child.WaitForExit(7000)) { $Child.Kill(); throw 'The binding process ignored stdin EOF.' }
+        if (!$Child.HasExited) { $Child.StandardInput.Close() }
+        # A full output pipe can block the STA before it reaches its finally blocks.
+        $drain = $Child.StandardOutput.ReadToEndAsync()
+        if (!$Child.WaitForExit(20000) -or !$drain.Wait(2000)) {
+            throw "Bridge PID $($Child.Id) did not finish cleanup after stdin EOF."
         }
         if ($Child.ExitCode -ne 0) {throw "Unexpected bridge exit code $($Child.ExitCode)."}
+        if ($BindingId) {
+            $closed = @($drain.GetAwaiter().GetResult() -split '\r?\n' |
+                Where-Object { $_ } | ForEach-Object { ConvertFrom-Json -InputObject $_ } |
+                Where-Object { $_.PSObject.Properties['event'] -and $_.event -ceq 'anchor_closed' })
+            if ($closed.Count -ne 1 -or $closed[0].bindingId -cne $BindingId -or
+                $closed[0].diagnostics.revoked -ne $true -or
+                ($closed[0].diagnostics.cleanupHresult -and $closed[0].diagnostics.cleanupHresult -ne '0x00000000')) {
+                throw 'Binding process did not confirm ROT and workbook parameter cleanup.'
+            }
+        }
     } finally { $Child.Dispose() }
+}
+function Read-SmokeBinding($Child,[long]$Handle,[uint32]$ExcelProcess,[string]$BookName) {
+    $packet=Read-BindingPacket $Child
+    if ($packet.event -ne 'anchored' -or $packet.bindingId -cnotmatch '^[a-f0-9]{32}$' -or
+        $packet.workbookId -notmatch '^[a-f0-9]{64}$' -or $packet.excelPid -ne $ExcelProcess -or
+        $packet.name -ne $BookName -or [long]$packet.targetHwnd -ne ($Handle -band 4294967295L)) {
+        throw 'Binding reported an incorrect identity.'
+    }
+    return [pscustomobject]@{ process=$Child; report=$packet }
 }
 function Start-SmokeBinding([string]$Exe,[long]$Handle,[uint32]$ExcelProcess,[string]$BookName) {
     $child=Start-BindingProcess $Exe ('--anchor ' + [string]($Handle -band 4294967295L))
     try {
-        $packet=Read-BindingPacket $child
-        if ($packet.event -ne 'anchored' -or $packet.bindingId -cnotmatch '^[a-f0-9]{32}$' -or
-            $packet.workbookId -notmatch '^[a-f0-9]{64}$' -or $packet.excelPid -ne $ExcelProcess -or
-            $packet.name -ne $BookName -or [long]$packet.targetHwnd -ne ($Handle -band 4294967295L)) {
-            throw 'Binding reported an incorrect identity.'
-        }
-        return [pscustomobject]@{ process=$child; report=$packet }
+        Read-SmokeBinding $child $Handle $ExcelProcess $BookName
     } catch {
         Stop-BindingProcess $child
         throw

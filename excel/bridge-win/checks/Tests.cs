@@ -40,6 +40,7 @@ internal static class AlgoTests
         TurnChecks.Run();
         AnchorChecks.Run();
         RegistrationChecks.Run();
+        ConnectionChecks.Run();
         StyleChecks.Run();
         SampleChecks.Run();
         BatchChecks.Run();

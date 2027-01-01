@@ -6,8 +6,8 @@ namespace ExcelLive;
 
 /// <summary>
 /// `--host --pipe &lt;name&gt;`: ONE long-lived STA thread executes every MCP call, fed by a CurrentUserOnly named pipe.
-/// `--mcp --pipe &lt;name&gt;`: a thin stdio relay for Claude with no COM of its own. Workbook access therefore never
-/// crosses a process boundary, which avoids cross-process COM marshalling and ROT registration fragility.
+/// `--mcp --pipe &lt;name&gt;`: a thin stdio relay for Claude with no COM of its own. The host still authenticates
+/// the workbook through the ROT anchor before using the Excel server's COM objects.
 /// The legacy `--mcp` (no pipe) path in Program.cs is unchanged.
 /// </summary>
 internal static class HostMode
@@ -28,7 +28,14 @@ internal static class HostMode
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         var next = Listen(); // listening before the ready line, so a client can never race a missing pipe
         int result = 0;
-        var sta = new Thread(() => queue.Run(cts.Token)) { Name = "Excel Host STA" };
+        var sta = new Thread(() =>
+        {
+            try { queue.Run(cts.Token); }
+            finally
+            {
+                if (OperatingSystem.IsWindows() && !ComScope.DrainSta()) result = 1;
+            }
+        }) { Name = "Excel Host STA" };
         if (OperatingSystem.IsWindows()) sta.SetApartmentState(ApartmentState.STA);
         sta.Start();
 

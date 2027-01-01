@@ -103,6 +103,10 @@ internal static class Program
                 Console.Error.WriteLine(e.Message);
                 result = 1;
             }
+            finally
+            {
+                if (OperatingSystem.IsWindows() && !ComScope.DrainSta() && result == 0) result = 1;
+            }
         }) { Name = "Excel STA" };
         if (OperatingSystem.IsWindows()) worker.SetApartmentState(ApartmentState.STA);
         if ((args[0] == "--watch" && Environment.GetEnvironmentVariable("EXCEL_SIDECAR_WATCH_PIPE") == "1") ||

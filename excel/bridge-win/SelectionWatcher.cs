@@ -23,43 +23,25 @@ internal static class SelectionWatcher
     [DllImport("user32.dll", EntryPoint="DispatchMessageW")] static extern nint DispatchMessage(ref MSG msg);
     [DllImport("user32.dll")] static extern uint MsgWaitForMultipleObjectsEx(uint count, nint handles, uint timeout, uint mask, uint flags);
 
-    static readonly Guid Events = new("00024413-0000-0000-c000-000000000046"); // Excel.AppEvents
-
     sealed class Subscription : IDisposable
     {
         readonly Com app;
-        readonly List<(int id, Delegate callback)> handlers = new();
+        readonly ExcelEventConnection appEvents;
+        ExcelEventConnection? chartEvents;
         public SelectionWatchTiming Timing { get; } = new(Environment.TickCount64);
-        static readonly Guid ChartEvents = new("0002440f-0000-0000-c000-000000000046");
         ComScope? observedLease, chartLease;
         Com? observedChart, activeChart;
         string? focus;
-        Action<int,int,int>? onElement;
         public ChartHit? Hit { get; private set; }
         public object? HitChart => activeChart?.Raw;
 
         public Subscription(Com app)
         {
             this.app = app;
-            try
-            {
-                Listen(1558, (Action<object,object>)Changed); // SheetSelectionChange
-                Listen(1556, (Action<object,object>)Changed); // WindowActivate
-                Listen(1561, (Action<object>)Activated);      // SheetActivate
-                Dirty();
-            }
-            catch { Dispose(); throw; }
-        }
-        void Listen(int id, Delegate handler)
-        {
-            ComEventsHelper.Combine(app.Raw, Events, id, handler);
-            handlers.Add((id, handler));
+            appEvents = ExcelEventConnection.Connect(app.Raw, typeof(IExcelAppEventsSink), new ExcelAppEventsSink(Dirty));
         }
 
-        // Event arguments are borrowed from the COM sink. Releasing a shared
-        // RCW here can enter Excel mid-callback or invalidate a live lease.
-        void Changed(object _, object __) => Dirty();
-        void Activated(object _) => Dirty();
+        // Office owns the event arguments. Callbacks only mark the selection dirty.
         void Dirty() => Timing.Changed(Environment.TickCount64);
 
         public void CheckFocus(long revision)
@@ -90,13 +72,13 @@ internal static class SelectionWatcher
                 activeChart = chart;
                 chartLease = fresh;
                 fresh = null;
-                onElement = (element, series, point) =>
+                var sink = new ExcelChartEventsSink((element, series, point) =>
                 {
                     if (!ReferenceEquals(activeChart, chart)) return;
                     Hit = ChartHit.Decode(element, series, point);
                     Dirty();
-                };
-                try { ComEventsHelper.Combine(chart.Raw, ChartEvents, 235, onElement); }
+                });
+                try { chartEvents = ExcelEventConnection.Connect(chart.Raw, typeof(IExcelChartEventsSink), sink); }
                 catch (Exception e) { Console.Error.WriteLine("Chart.Select: " + e.Message); }
             }
             finally { fresh?.Dispose(); }
@@ -104,24 +86,21 @@ internal static class SelectionWatcher
 
         void DetachChart()
         {
-            var chart = activeChart;
             activeChart = null;
             Hit = null;
-            if (chart != null && onElement != null)
-                try { ComEventsHelper.Remove(chart.Raw, ChartEvents, 235, onElement); }
-                catch (Exception e) { Console.Error.WriteLine("Chart unhook: " + e.Message); }
-            onElement = null;
-            chartLease?.Dispose();
-            chartLease = null;
+            try { chartEvents?.Dispose(); }
+            finally
+            {
+                chartEvents = null;
+                chartLease?.Dispose();
+                chartLease = null;
+            }
         }
         public void Dispose()
         {
-            DetachChart();
-            observedLease?.Dispose();
-            foreach (var h in handlers)
-                try { ComEventsHelper.Remove(app.Raw, Events, h.id, h.callback); }
-                catch (Exception e) { Console.Error.WriteLine($"Unsubscribe: {e.Message}"); }
-            handlers.Clear();
+            using var events = appEvents;
+            try { DetachChart(); }
+            finally { observedLease?.Dispose(); }
         }
     }
 
@@ -134,6 +113,12 @@ internal static class SelectionWatcher
             DispatchMessage(ref msg);
         }
         return true;
+    }
+
+    internal static void WaitForMessages()
+    {
+        MsgWaitForMultipleObjectsEx(0, 0, 50, 0x04FF, 4);
+        Pump();
     }
 
     public static void Run(CancellationToken stop)
@@ -202,8 +187,9 @@ internal static class SelectionWatcher
                     MsgWaitForMultipleObjectsEx(0, 0, 16, 0x04FF, 4);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not ExcelCleanupException and not IOException)
             {
+                if (stop.IsCancellationRequested) return;
                 var state=ReferenceState.Error(e);
                 Notify(new { @event = "selection_unavailable", message = state.State=="busy" ?
                     "Excel 正在编辑或忙碌，结束后将自动恢复。已保留引用和草稿。" : e.Message });
