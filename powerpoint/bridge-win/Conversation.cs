@@ -178,6 +178,12 @@ internal sealed class Conversation
         if(target?.B("missing")==true)throw new ArgumentException("默认引用已失效，请重新选择。");
         if(target!=null&&target.I("slideId")>0){
             a["slideId"]=target.I("slideId");
+            if(op is "style_fast_apply" or "optical_align" && target["shapes"] is JsonArray {Count:>0} opticalShapes){
+                var allowed=opticalShapes.OfType<J>().Select(x=>x.I("id")).ToHashSet();
+                if(a.S("scope")=="slide" || a["selectedIds"] is JsonArray selected &&
+                    (selected.Count==0 || selected.Any(id=>!allowed.Contains(id!.GetValue<int>()))))
+                    throw new ArgumentException("对齐范围超出已确认的引用对象。");
+            }
             if(a["ids"]==null&&target["shapes"] is JsonArray shapes&&(shapes.Count>0||a["refNo"]!=null))
                 a["ids"]=new JsonArray(shapes.Select(s=>s!["id"]!.DeepClone()).ToArray());
         }

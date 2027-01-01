@@ -3,6 +3,12 @@ internal static class PlanOps
 {
     public const double Tol = 0.5, FontTol = 0.1;
 
+    public static Slide2D LockOutside(Slide2D slide, IReadOnlySet<int>? selectedIds) =>
+        selectedIds is not { Count: > 0 } ? slide : slide with
+        {
+            Boxes = slide.Boxes.Select(b => selectedIds.Contains(b.Id) ? b : b with { Locked = true }).ToArray(),
+        };
+
     public static Slide2D Apply(Slide2D slide, Plan plan)
     {
         var byId = plan.Moves.ToDictionary(m => m.Id);

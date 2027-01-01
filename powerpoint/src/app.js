@@ -16,6 +16,7 @@ const attachName=rows=>'Excel · '+rows.length+' 行 × '+rows[0].length+' 列';
 const titles={powershell_com:'通过 PowerShell 操作 PowerPoint',selection_read:'核对当前选区',presentation_read:'了解文稿结构',slide_read:'读取页面对象',chart_read:'核对图表源数据',chart_update:'更新内嵌工作簿',chart_create:'创建可编辑图表',chart_style:'调整图表格式',chart_detail:'调整图表细节',chart_sync:'从源表刷新图表',excel_chart:'从选中工作表制图',excel_pair:'嵌入 Excel 表对象并制图',excel_blank:'插入空白 Excel 表',excel_read:'读取 Excel 源表',excel_update:'更新源表单元格',excel_create:'嵌入工作表',layout_preview:'测量对齐位移',layout_align:'应用对齐',layout_audit:'检查页面排版',layout_transform:'调整对象位置与尺寸',style_extract:'提取样式',style_apply:'应用样式',style_remember:'记住对象样式',template_read:'读取母版与版式',template_apply:'套用版式',template_reuse:'复用参考页',template_add:'按版式新增页',template_remember:'记住默认版式',preferences_read:'读取偏好',slide_add:'新增页面',slide_goto:'定位页面',shape_select:'定位对象',shape_add:'添加形状',text_add:'添加文本',text_edit:'修改文字',data_insert:'使用所附数据',picture_insert:'插入所附图片',table_add:'创建表格',table_edit:'修改表格',delete_selected:'删除对象',delete_slide:'删除页面',template_deck:'应用模板'};
 let status={},selection=null,refs=[],nextRef=1,rows=null,imagePath=null,following=true,running=false,working=false,steps=[],scripts=[],progress=null,noticeTimer,lastPath='';
 let dataRefs=[],workbookDraft=null,replacing=null,sourceStatus=null,completed=[],planLines=[],clarifying=null;
+let canvasSelection=null,previewPlan=null,previewTimer,lastInvalidatedPlan=null,fastUndoBinding=null;
 let styles={active:null,items:[]},job=false,tweak=null,tweakTimer,stripDone=true,rolling=null,chosen='controlled';
 const FULL_CONFIRM='ENABLE-FULL-TOOLS',perm=()=>status.permission||{};
 
@@ -57,6 +58,8 @@ function trace(ops=[],code=[]){
  }
 }
 function updateStatus(s){
+ if(status.bindingId!==s.bindingId||s.bindingLost||!s.bound)clearPreview();
+ if(status.bindingId!==s.bindingId||status.undo!==s.undo||s.bindingLost||!s.bound){show('fastFeedback',false);fastUndoBinding=null;}
  status=s;$('undo').disabled=running||!s.undo;
  text('filename',basename(s.path));show('filename',!!s.path);$('file').title=s.path||'工作副本与导出';
  text('path',s.pending||s.path||'尚未打开文稿');show('recover',!!s.pending);
@@ -73,6 +76,10 @@ function updateStatus(s){
  renderRefs();renderQuick();
 }
 function observe(s,force=false){
+ canvasSelection=s;
+ if(previewPlan&&s?.slideId!==previewPlan.slideId)clearPreview();
+ if(s?.lost){show('fastFeedback',false);fastUndoBinding=null;}
+ renderQuick();
  if(!force&&!$('auto').checked&&selection&&!s?.error)return;
  if(s?.lost){status.bindingLost=true;renderQuick();text('summary','文稿连接已失效');if(following)invoke('dock',{mode:'pause'}).catch(()=>{});}
  selection=s;
@@ -154,7 +161,7 @@ async function load(op,path,keep=false,key=null){
  if(op==='rewind'&&!await confirmAction('回退上轮','修改过文稿时会打开恢复副本，保留当前版本。'))return false;
  updateSource(null);
  const r=await request(op,key?{key}:path?{path}:{});lastPath=r.status.path;
- $('conversation').replaceChildren();hideTweak();updateStatus(r.status);updateSource(r.excelState??null);
+ $('conversation').replaceChildren();hideTweak();clearPreview();show('fastFeedback',false);fastUndoBinding=null;updateStatus(r.status);updateSource(r.excelState??null);
  const n=r.overview.slides.reduce((a,b)=>a+b.count,0);
  status.empty=n===0;text('summary',r.overview.slides.length+' 页　·　'+n+' 个对象　·　'+(status.original?'原件只读':'工作副本'));
  if(op==='rewind'||op==='reconnect'){
@@ -420,6 +427,10 @@ function renderQuick(){
  gate('opticalBtn',off||gone,'几何求解加视觉评审，耗时较长');
  $('profileChip').disabled=!!off;$('profileChip').title=on?on.name+' · 切换、重命名、删除或回退':'样式库';
  text('profileName',on?on.name+' v'+on.version:'未选样式');
+ const count=canvasSelection?.shapes?.length||0;
+ text('applyFast',count?`对齐选中 (${count})`:'应用样式·快速');
+ text('opticalBtn',count?`光学优化选中 (${count})`:'高级光学对齐');
+ for(const id of ['previewApply','previewDiscard','fastUndo'])$(id).disabled=busy();
  for(const b of document.querySelectorAll('[data-lock]'))b.disabled=busy();
 }
 function setStyles(s){styles={active:s?.active??null,items:s?.items||[]};renderStyles();}
@@ -464,11 +475,53 @@ async function absorb(){
   if(r.id!==styles.active){const use=btn('设为当前样式',async()=>{await styleOp('style_activate',{id:r.id});use.remove();});c.append(use);scrollEnd();}
  }catch(e){state.textContent=String(e?.message||e);state.classList.add('error');}
 }
+function opticalScope(){
+ const selectedIds=canvasSelection?.shapes?.map(o=>o.id)||[];
+ return {scope:selectedIds.length?'selection':'slide',selectedIds,
+  slideId:canvasSelection?.slideId,bindingId:status.bindingId};
+}
 async function applyFast(){
  if(status.original||!activeStyle())throw Error('请先在工作副本中选择样式。');
- const r=await request('style_apply_fast');
+ const r=await request('style_apply_fast',opticalScope());
  updateStatus(await request('status'));
- notice('已按样式「'+r.profile+'」快速对齐，移动 '+r.moved+' 处。');
+ if(r.moved){
+  fastUndoBinding=status.bindingId;
+  text('fastFeedbackText',`已微调 ${r.moved} 个对象 ·`);
+  show('fastFeedback',true);
+ }else notice(r.message||'当前布局无需微调。');
+}
+function clearPreview(){
+ clearTimeout(previewTimer);previewPlan=null;show('opticalPreview',false);
+}
+function showPreview(plan,critic){
+ if(plan.planId===lastInvalidatedPlan||plan.bindingId!==status.bindingId||
+    plan.slideId!==canvasSelection?.slideId||status.bindingLost)return;
+ const ttl=Date.parse(plan.expiresUtc)-Date.now();
+ if(!(ttl>0))return;
+ clearPreview();previewPlan=plan;previewTimer=setTimeout(clearPreview,ttl);
+ text('previewTitle',`${plan.scope==='selection'?'选中对象':'整页'}预览 · ${plan.changedObjects.length} 个对象`);
+ const delta=n=>`${n>0?'+':''}${Number(n.toFixed(2))} pt`;
+ $('previewChanges').replaceChildren(...plan.changedObjects.map(o=>{
+  const changes=[['横向',o.dx],['纵向',o.dy],['宽度',o.dw],['高度',o.dh],['字号',o.fontDelta]]
+   .filter(([,v])=>Math.abs(v)>=.005).map(([label,value])=>`${label} ${delta(value)}`);
+  return el('li','',`${o.name} (#${o.id}) · ${changes.join(' · ')}`);
+ }));
+ const scores=[['留白',critic?.whitespace],['对比',critic?.contrast],['阅读流',critic?.flow],['平衡',critic?.balance]]
+  .filter(([,v])=>Number.isFinite(v)).map(([label,value])=>`${label} ${value}/10`);
+ text('previewScores',scores.join(' · '));show('previewScores',scores.length>0);
+ text('previewSummary',critic?.summary||'');show('previewSummary',!!critic?.summary);
+ show('opticalPreview',true);
+}
+async function resolvePreview(action){
+ if(!previewPlan||busy())return;
+ const planId=previewPlan.planId;
+ await exclusive(async()=>{
+  try{
+   const r=await request('optical_resolve_plan',{planId,action});
+   finishStrip(r.message);
+   updateStatus(await request('status'));
+  }finally{clearPreview();}
+ });
 }
 function opticalConfirm(r){
  const d=$('opticalDlg'),box=$('consentUpload'),can=!!r.canUpload,{seconds,tokens}=r.estimate||{};
@@ -481,15 +534,18 @@ function opticalConfirm(r){
 }
 async function advanced(){
  if(!status.bound)throw Error('请先打开文稿。');
+ const scope=opticalScope();
  const consent=await opticalConfirm(await request('optical_prepare'));
- if(consent!==null)await exclusive(()=>runOptical(consent));
+ if(consent!==null)await exclusive(()=>runOptical(consent,scope));
 }
-async function runOptical(consentUpload){
+async function runOptical(consentUpload,scope){
+ clearPreview();
  openStrip(consentUpload?'几何求解加视觉评审（本次已授权上传当前页渲染图）':'仅本地几何');
  try{
-  const r=await request('optical_run',{consentUpload});
-  finishStrip([OUTCOME[r.outcome]||r.outcome,r.moved?'移动 '+r.moved+' 处':'',r.visual?'视觉评审：'+r.visual:'',r.message].filter(Boolean).join(' · '),r.outcome==='failed');
+  const r=await request('optical_run',{...scope,consentUpload,previewOnly:true});
+  finishStrip([OUTCOME[r.outcome]||r.outcome,r.moved?(r.outcome==='preview_only'?'建议调整 ':'移动 ')+r.moved+' 处':'',r.visual?'视觉评审：'+r.visual:'',r.message].filter(Boolean).join(' · '),r.outcome==='failed');
   updateStatus(await request('status'));
+  if(r.preview)showPreview(r.preview,r.critic);
  }catch(e){finishStrip(String(e?.message||e),true);throw e;}
 }
 function openStrip(label){
@@ -656,6 +712,9 @@ async function push({payload:p}){
  if(p.event==='docking')refreshDock(p.data);
  if(p.event==='warning')notice(p.data,true);
  if(p.event==='optical')opticalEvent(p.data);
+ if(p.event==='optical_plan_invalidated'){
+  lastInvalidatedPlan=p.data.planId;if(previewPlan?.planId===lastInvalidatedPlan)clearPreview();
+ }
  if(p.event==='tweak')showTweak(p.data);
  if(p.event==='overload')overloadCard(p.data);
  if(p.event==='permission')permissionCard(p.data);
@@ -708,6 +767,9 @@ async function init(){
  $('copyChip').onclick=guard(()=>setPermission('permission_revoke'));
  $('fullSwitch').onchange=guard(fullSwitch);
  $('tweakYes').onclick=guard(()=>tweakAnswer(true));$('tweakNo').onclick=guard(()=>tweakAnswer(false));
+ $('previewApply').onclick=guard(()=>resolvePreview('apply'));
+ $('previewDiscard').onclick=guard(()=>resolvePreview('discard'));
+ $('fastUndo').onclick=guard(()=>{if(!busy()&&fastUndoBinding===status.bindingId)return load('rewind');return Promise.resolve();});
  $('opticalStop').onclick=()=>{
   if(stripDone)return show('opticalStrip',false);
   $('opticalStop').disabled=true;text('opticalDetail','正在取消…');

@@ -43,7 +43,7 @@ internal sealed class ComScope : IDisposable
     public void Dispose() => PopTo(0);
 
     // Run after all owned leases have unwound, while the worker STA can still
-    // dispatch COM calls and clean up RCWs created by event argument marshaling.
+    // dispatch COM calls and clean up any remaining runtime-owned proxies.
     internal static bool DrainSta()
     {
         try
@@ -145,6 +145,10 @@ internal static class ExcelWindow
 
     internal static bool IsFrame(nint window, int process) =>
         process > 0 && IsClass(window, "XLMAIN") && ProcessId(window) == process;
+
+    internal static nint RootWindow(nint window) => GetAncestor(window, 2 /* GA_ROOT */);
+
+    internal static bool IsProbeWindow(nint window) => IsClass(window, "XLMAIN") && !IsIconic(window);
 
     // Enumeration is exclusive to the chooser and the newly opened /x instance.
     internal static List<nint> Windows(int? process)

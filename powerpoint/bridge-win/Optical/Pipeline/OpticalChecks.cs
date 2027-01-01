@@ -114,6 +114,17 @@ internal static class OpticalChecks
             Check(!h.ShadowLeft && h.Stages.IndexOf("ShadowClone:done") < h.Stages.IndexOf("GeometrySolve:done") && h.Stages.Contains("VisualReview:skipped") && h.Stages.Last() == "Apply:done", "four stages reported in order");
         }
 
+        using (var h = new Harness(new Spec(1, 50, 50, 120, 50, 20, 10), new Spec(2, 150, 50, 120, 50, 20, 10)))
+        {
+            var before = h.LiveBytes;
+            var o = h.Pipeline().Run(req with { PreviewOnly = true, SelectedIds = new HashSet<int> { 2 }, ConsentUpload = true }, CancellationToken.None);
+            Check(o.Kind == OpticalOutcomeKind.PreviewOnly && o.Plan is { Moves.Count: > 0 } && o.Plan.Moves.All(m => m.Id == 2),
+                "preview keeps unselected shapes locked while solving around them");
+            Check(o.Review?.LastVerdict != null && h.LlmCalls > 0 && h.Renders > 0, "consented preview retains visual scores");
+            Check(h.Writes == 0 && h.LiveBytes.SequenceEqual(before) && !h.ShadowLeft && !h.PngLeft,
+                "writable preview leaves the live deck byte-for-byte unchanged and cleans up temporary files");
+        }
+
         // Consent + passing critic: PNG reviewed once, deleted, and the prompt carries no slide text.
         using (var h = new Harness(Messy()))
         {

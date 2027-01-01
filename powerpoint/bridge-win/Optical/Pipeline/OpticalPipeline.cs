@@ -12,7 +12,8 @@ internal sealed record CriticReview(CriticVerdict? LastVerdict, string StopReaso
 internal sealed record CriticRoundIssue(int Round, int? Id, string Reason);
 internal sealed record CriticFormatIssue(int Round, int Attempt, string Reason);
 
-internal sealed record OpticalRequest(int SlideIndex, bool OriginalReadOnly, bool ConsentUpload, Constraints? Constraints = null, int MaxCriticRounds = 3);
+internal sealed record OpticalRequest(int SlideIndex, bool OriginalReadOnly, bool ConsentUpload, Constraints? Constraints = null, int MaxCriticRounds = 3,
+    IReadOnlySet<int>? SelectedIds = null, bool PreviewOnly = false);
 
 /// <summary>
 /// Deep Pass orchestration: shadow clone -> geometry solve -> visual review -> one-shot apply.
@@ -36,7 +37,7 @@ internal sealed class OpticalPipeline(
         {
             Step(stage, "running");
             shadow = cloner.Clone(ct);
-            var original = ShadowDeck.ReadSlide(shadow, req.SlideIndex);
+            var original = PlanOps.LockOutside(ShadowDeck.ReadSlide(shadow, req.SlideIndex), req.SelectedIds);
             Step(stage, "done");
             ct.ThrowIfCancellationRequested();
 
@@ -70,7 +71,7 @@ internal sealed class OpticalPipeline(
             if (req.OriginalReadOnly)
             {
                 Step(stage, "skipped", "read_only_original");
-                return new OpticalOutcome(OpticalOutcomeKind.PreviewOnly, visual, plan, null, rounds, "原件只读：已计算几何方案但未写入。");
+                return new OpticalOutcome(OpticalOutcomeKind.PreviewOnly, visual, plan, null, rounds, "原件只读：已计算几何方案但未写入。", Review: review);
             }
             Step(stage, "running");
             ct.ThrowIfCancellationRequested();
@@ -78,6 +79,12 @@ internal sealed class OpticalPipeline(
             {
                 Step(stage, "failed", "stale");
                 return new OpticalOutcome(OpticalOutcomeKind.Stale, visual, plan, null, rounds, "演算期间绑定或当前页已变化，已放弃写入。", Review: review);
+            }
+            if (req.PreviewOnly)
+            {
+                Step(stage, "skipped", "preview");
+                return new OpticalOutcome(OpticalOutcomeKind.PreviewOnly, visual, plan, null, rounds,
+                    plan.Moves.Count == 0 ? "当前布局无需调整。" : "方案已就绪，等待确认。", Review: review);
             }
             var written = writer.Apply(plan, ct);
             var expected = PlanOps.Apply(original, plan);

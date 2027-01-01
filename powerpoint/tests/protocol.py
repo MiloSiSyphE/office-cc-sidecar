@@ -21,6 +21,11 @@ assert tools["layout_align"]["inputSchema"]["properties"]["refNo"]["type"]=="int
 assert run("--mcp",[msg(8,"tools/call",dict(name="powershell_com",arguments=dict(script="1+1")))])[0]["result"]["isError"]
 for name in ['excel_pair','chart_sync','chart_create','excel_blank','layout_align','layout_preview','chart_detail','template_read','template_add','template_reuse','preferences_read','style_saved_apply','excel_open','style_profile_read','style_fast_apply','optical_align']:
     assert name in tools
+for name in ('style_fast_apply','optical_align'):
+    props=tools[name]['inputSchema']['properties']
+    assert props['selectedIds']['items']['type']=='integer' and props['scope']['enum']==['slide','selection']
+assert tools['optical_align']['inputSchema']['properties']['previewOnly']['type']=='boolean'
+assert 'optical_resolve_plan' not in tools
 assert tools['excel_pair']['inputSchema']['required']==['rows']
 assert 'seriesName' in tools['chart_detail']['inputSchema']['properties']
 assert run('--mcp',[msg(9,'tools/call',dict(name='slide_read',arguments={}))])[0]['result']['content'][0]['text'].startswith('当前 MCP 未连接')

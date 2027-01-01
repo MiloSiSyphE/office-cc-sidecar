@@ -1,30 +1,29 @@
 namespace ExcelLive;
 
-internal sealed class SelectionWatchTiming(long now)
+internal sealed class SelectionWatchTiming
 {
-    const int SettleMs = 160;
-    long quietUntil = now + SettleMs;
-    long nextProbe, nextRefresh;
-    bool pending = true;
+    const int ActiveMs = 225, BackgroundMs = 700, RecentChangeMs = 900;
+    long lastProbe = -BackgroundMs, activeUntil, resumeAt;
+    string? previous;
 
-    internal long Revision { get; private set; }
+    internal bool Due(long now, bool foreground) => now >= resumeAt &&
+        now - lastProbe >= (foreground || now < activeUntil ? ActiveMs : BackgroundMs);
 
-    internal void Changed(long now)
+    internal void Changed(long now) => activeUntil = now + RecentChangeMs;
+
+    internal void Pause(long now)
     {
-        Revision++;
-        pending = true;
-        quietUntil = now + SettleMs;
+        previous = null;
+        resumeAt = now + ActiveMs;
+        Changed(now);
     }
 
-    internal bool CanProbe(long now) => now >= quietUntil && (pending || now >= nextProbe);
-    internal void Probed(long now) => nextProbe = now + 320;
-    internal bool CanSample(long now) => now >= quietUntil && (pending || now >= nextRefresh);
-
-    internal bool Sampled(long revision, long now)
+    internal bool Observe(string? key, long now)
     {
-        if (revision != Revision) return false;
-        pending = false;
-        nextRefresh = now + 2500;
-        return true;
+        lastProbe = now;
+        bool stable = key != null && key == previous;
+        previous = key;
+        if (!stable) Changed(now);
+        return stable;
     }
 }

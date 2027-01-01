@@ -15,7 +15,7 @@
 构建一个面向 Windows 平台的原生 **Excel CC Sidecar 桌面应用**，实现以下四大核心体验：
 
 1. **原生侧边栏吸附**：自动追踪系统当前活跃的 `Microsoft Excel` 窗口位置与大小，毫秒级紧贴其右侧边缘（支持一键将 Excel 缩放至屏幕左侧 68%，Sidecar 占据右侧 32%）。
-2. **反向选区实时感知**：通过 Excel 原生 COM 事件（`SheetSelectionChange`），当用户在 Excel 中框选单元格或移动光标时，Sidecar 顶部胶囊栏零延迟显示当前选区（如 `@Sheet1!B2:D10`），点击或按快捷键即可注入提问。
+2. **反向选区实时感知**：通过只读探针感知 Excel 选区。用户结束框选或移动光标后，Sidecar 顶部胶囊栏显示当前选区（如 `@Sheet1!B2:D10`），点击或按快捷键即可注入提问。
 3. **调用用户本地 Agent**：通过 Tauri 伪终端（ConPTY）在侧边栏内嵌运行用户本机已安装的 `claude`（Claude Code CLI），无缝继承用户本地登录态、环境变量与权限。
 4. **所见即所得微异步操作**：内置轻量级 C# COM Bridge，同时充当 **MCP Server** 供 Claude Code 调用，直接读写内存中打开的 Excel 实例（无需关闭文件，支持分步微异步写入公式、值、样式、工作簿解析诊断、从数据重构报表以及 VBA 宏管理）。
 
@@ -51,7 +51,7 @@ excel-cc-sidecar/
     ├── ExcelComBridge.csproj            # 配置 PublishSingleFile=true / SelfContained=true
     ├── Program.cs                       # 双模式入口: `--watch` (选区监听模式) & `--mcp` (MCP Stdio Server模式)
     ├── ExcelComClient.cs                # 挂载 Active Excel COM 实例，处理读写/公式/解析/诊断/VBA操作
-    ├── SelectionWatcher.cs              # 订阅 Application.SheetSelectionChange 事件，通过 stdout 输出 JSON 事件
+    ├── SelectionWatcher.cs              # 自适应只读探测选区，通过 stdout 输出 JSON 事件
     └── McpStdioServer.cs                # 实现标准 MCP JSON-RPC 2.0 协议 (stdio)，暴露全部 Excel 实时工具
 ```
 
@@ -64,8 +64,9 @@ excel-cc-sidecar/
 
 1. **模式一：`excel-com-bridge.exe --watch`（由 Tauri 主进程启动）**
    * 启动专属 STA（Single-Threaded Apartment）线程，循环检测并绑定当前运行的 Excel 实例（兼容多窗口及重连）。
-   * 订阅 `Application.SheetSelectionChange` 与 `WindowActivate` 事件。
-   * 每当选区变更，向 `stdout` 输出单行 JSON（防抖 100ms）：
+   * 采用零 COM Sink 架构。通过 `Selection` 和 `ActiveChart` 只读探测区域、图表、原生系列和数据点。目标 `XLMAIN` 须可响应且未最小化，鼠标左键已松开，Excel 报告 `Ready`。
+   * 前台或状态刚变化时每 225 ms 探测，后台稳定后每 700 ms 探测。连续两次确认图表焦点后才发布，每次探测释放临时 COM 对象。退出时由原 STA 排空，并回执 ROT 撤销结果。
+   * 选区变更时向 `stdout` 输出单行 JSON：
      ```json
      {"event":"selection_changed","workbook":"Q3报表.xlsx","sheet":"销售明细","address":"B2:E15","rows":14,"cols":4,"preview":[["大区","销售额"],["华东","12000"]]}
      ```

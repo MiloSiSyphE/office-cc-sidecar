@@ -1,60 +1,98 @@
-/// <summary>
-/// Fast Pass. Snaps shape edges to a GridCols x GridRows grid laid over the whole slide (24x16 by default),
-/// inside the safe margins. Position and size only; fonts are never touched. Idempotent because every
-/// output edge is k * cell and re-rounding k * cell returns k.
-/// </summary>
+/// <summary>Aligns positions to nearby shape guides or a fine baseline, preserving size and type.</summary>
 internal static class GridSnap
 {
-    const double Eps = 1e-6;
-    // Documents store EMU (1/12700 pt) or float32, so a value that round-trips is "unchanged" within 0.01 pt.
-    const double Moved = 0.01;
+    const double Magnet = 12;
+    const double NeighborGap = 72;
+    const double Eps = 0.01;
 
-    public static Plan Snap(Slide2D s, Constraints c)
+    public static Plan Snap(Slide2D slide, Constraints c, IReadOnlySet<int>? selectedIds = null)
     {
-        int cols = Math.Max(1, c.GridCols), rows = Math.Max(1, c.GridRows);
-        double cw = s.Width / cols, ch = s.Height / rows;
-        int xMin = (int)Math.Ceiling(c.MarginLeft / cw - Eps), xMax = (int)Math.Floor((s.Width - c.MarginRight) / cw + Eps);
-        int yMin = (int)Math.Ceiling(c.MarginTop / ch - Eps), yMax = (int)Math.Floor((s.Height - c.MarginBottom) / ch + Eps);
-        if (xMax <= xMin || yMax <= yMin) return Plan.Empty;
+        var s = PlanOps.LockOutside(slide, selectedIds);
+        var original = s.Boxes.OrderBy(b => b.Id).ToArray();
+        var boxes = original.ToArray();
+        var fixedBox = boxes.Select(b => Verifier.Immovable(b, s) || b.W <= 0 || b.H <= 0).ToArray();
+        double stepX = Math.Min(8, s.Width / Math.Max(1, c.GridCols));
+        double stepY = Math.Min(8, s.Height / Math.Max(1, c.GridRows));
+        if (stepX <= 0 || stepY <= 0) return Plan.Empty;
 
-        var cell = new Dictionary<int, (int x0, int y0, int x1, int y1)>();
-        foreach (var b in s.Boxes)
+        // A later move can clear a blocked guide. Reach a fixed point before
+        // returning any edits, with a small bound on both passes and travel.
+        for (int pass = 0; pass < 12; pass++)
         {
-            if (Verifier.Immovable(b, s) || b.W <= 0 || b.H <= 0) continue;
-            int x0 = Math.Clamp((int)Math.Round(b.X / cw), xMin, xMax - 1), x1 = Math.Clamp((int)Math.Round(b.Right / cw), x0 + 1, xMax);
-            int y0 = Math.Clamp((int)Math.Round(b.Y / ch), yMin, yMax - 1), y1 = Math.Clamp((int)Math.Round(b.Bottom / ch), y0 + 1, yMax);
-            cell[b.Id] = (x0, y0, x1, y1);
-        }
-
-        // Rounding must not create overlaps that were not there. Shrink the box on the positive side of the
-        // original separation axis (later in reading order), falling back to the negative side.
-        var order = s.Boxes.Where(b => cell.ContainsKey(b.Id)).OrderBy(b => b.Y).ThenBy(b => b.X).ThenBy(b => b.Id).ToList();
-        for (int i = 0; i < order.Count; i++)
-            for (int j = i + 1; j < order.Count; j++)
+            bool changed = false;
+            for (int i = 0; i < boxes.Length; i++)
             {
-                ShapeBox a = order[i], d = order[j];
-                if (Verifier.Separation(a, d) < 0 || Verifier.Contains(a, d) || Verifier.Contains(d, a)) continue;
-                var ca = cell[a.Id]; var cd = cell[d.Id];
-                if (ca.x0 >= cd.x1 || cd.x0 >= ca.x1 || ca.y0 >= cd.y1 || cd.y0 >= ca.y1) continue;
-                bool xAxis = Math.Max(d.X - a.Right, a.X - d.Right) >= Math.Max(d.Y - a.Bottom, a.Y - d.Bottom);
-                int id = xAxis ? (d.X >= a.Right ? d.Id : a.Id) : (d.Y >= a.Bottom ? d.Id : a.Id);
-                int other = id == d.Id ? a.Id : d.Id;
-                var hi = cell[id]; var lo = cell[other];
-                if (xAxis) hi.x0 = Math.Max(hi.x0, lo.x1); else hi.y0 = Math.Max(hi.y0, lo.y1);
-                if (hi.x1 > hi.x0 && hi.y1 > hi.y0) { cell[id] = hi; continue; }
-                hi = cell[id];
-                if (xAxis) lo.x1 = Math.Min(lo.x1, hi.x0); else lo.y1 = Math.Min(lo.y1, hi.y0);
-                if (lo.x1 > lo.x0 && lo.y1 > lo.y0) cell[other] = lo;
+                if (fixedBox[i]) continue;
+                var before = boxes[i];
+                if (before.W <= s.Width - c.MarginLeft - c.MarginRight && before.H <= s.Height - c.MarginTop - c.MarginBottom)
+                {
+                    var clamped = before with {
+                        X = Math.Clamp(before.X, c.MarginLeft, s.Width - c.MarginRight - before.W),
+                        Y = Math.Clamp(before.Y, c.MarginTop, s.Height - c.MarginBottom - before.H),
+                    };
+                    if (clamped != before && Math.Abs(clamped.X - before.X) <= Magnet &&
+                        Math.Abs(clamped.Y - before.Y) <= Magnet && Safe(i, clamped)) boxes[i] = clamped;
+                }
+                boxes[i] = Align(i, horizontal: true);
+                boxes[i] = Align(i, horizontal: false);
+                changed |= before != boxes[i];
             }
-
-        var moves = new List<Move>();
-        foreach (var b in s.Boxes)
-        {
-            if (!cell.TryGetValue(b.Id, out var g)) continue;
-            double x = g.x0 * cw, y = g.y0 * ch, w = (g.x1 - g.x0) * cw, h = (g.y1 - g.y0) * ch;
-            if (Math.Abs(x - b.X) > Moved || Math.Abs(y - b.Y) > Moved || Math.Abs(w - b.W) > Moved || Math.Abs(h - b.H) > Moved)
-                moves.Add(new Move(b.Id, x, y, w, h, 0));
+            if (!changed)
+                return PlanOps.Diff(s, s with { Boxes = boxes });
+            if (boxes.Where((b, i) => Math.Abs(b.X - original[i].X) > Magnet + Eps ||
+                Math.Abs(b.Y - original[i].Y) > Magnet + Eps).Any()) break;
         }
-        return new Plan(moves);
+        return Plan.Empty;
+
+        bool Safe(int index, ShapeBox candidate)
+        {
+            var box = boxes[index];
+            if (candidate.X < c.MarginLeft - Eps || candidate.Y < c.MarginTop - Eps ||
+                candidate.Right > s.Width - c.MarginRight + Eps || candidate.Bottom > s.Height - c.MarginBottom + Eps) return false;
+            for (int j = 0; j < boxes.Length; j++)
+            {
+                if (j == index || Verifier.IsBackdrop(boxes[j], s)) continue;
+                if (Verifier.Separation(candidate, boxes[j]) < -Eps && Verifier.Separation(box, boxes[j]) >= -Eps) return false;
+            }
+            return true;
+        }
+
+        ShapeBox Align(int index, bool horizontal)
+        {
+            var box = boxes[index];
+            double Pos(ShapeBox b) => horizontal ? b.X : b.Y;
+            double Size(ShapeBox b) => horizontal ? b.W : b.H;
+            double At(ShapeBox b, int edge) => Pos(b) + edge * Size(b) / 2;
+            double current = Pos(box), step = horizontal ? stepX : stepY;
+            double min = horizontal ? c.MarginLeft : c.MarginTop;
+            double max = horizontal ? s.Width - c.MarginRight - box.W : s.Height - c.MarginBottom - box.H;
+            if (min > max) return box;
+
+            var guides = new List<(int Priority, double Delta, int Id, int Edge)>();
+            for (int j = 0; j < boxes.Length; j++)
+            {
+                if (j == index || (!fixedBox[j] && j > index) || Verifier.IsBackdrop(boxes[j], s)) continue;
+                var guide = boxes[j];
+                double gap = horizontal ? Math.Max(guide.Y - box.Bottom, box.Y - guide.Bottom)
+                    : Math.Max(guide.X - box.Right, box.X - guide.Right);
+                if (!fixedBox[j] && gap > NeighborGap) continue;
+                for (int edge = 0; edge < 3; edge++)
+                {
+                    double delta = At(boxes[j], edge) - At(box, edge);
+                    if (Math.Abs(delta) <= Magnet + Eps) guides.Add((fixedBox[j] ? 0 : 1, delta, boxes[j].Id, edge));
+                }
+            }
+            foreach (var guide in guides.OrderBy(g => g.Priority).ThenBy(g => Math.Abs(g.Delta)).ThenBy(g => g.Id).ThenBy(g => g.Edge))
+                if (Candidate(current + guide.Delta) is { } match) return match;
+            return Candidate(Math.Clamp(Math.Round(current / step) * step, min, max)) ?? box;
+
+            ShapeBox? Candidate(double position)
+            {
+                if (position < min - Eps || position > max + Eps) return null;
+                if (Math.Abs(position - current) <= Eps) return box;
+                var candidate = horizontal ? box with { X = position } : box with { Y = position };
+                return Safe(index, candidate) ? candidate : null;
+            }
+        }
     }
 }

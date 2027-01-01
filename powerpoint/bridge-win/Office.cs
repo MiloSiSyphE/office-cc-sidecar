@@ -19,7 +19,8 @@ internal static class Office
     public static bool BindingLost=>lost;
     public static bool CanRecover(string path)=>pendingDocument!=null&&pendingPath==path;
 
-    static bool Same(object a,object b){
+    static bool Same(object? a,object? b){
+        if(a==null||b==null)return false;
         if(ReferenceEquals(a,b))return true;
         if(!OperatingSystem.IsWindows()||!Marshal.IsComObject(a)||!Marshal.IsComObject(b))return false;
         var first=Marshal.GetIUnknownForObject(a);
@@ -183,6 +184,37 @@ internal static class Office
         for(int j=1;j<=(int)slide.Shapes.Count&&title.Length==0;j++)title=TextOf((object)slide.Shapes[j]);
         return new {slideId=(int)slide.SlideID,slideIndex=(int)slide.SlideIndex,title=Short(title),count=(int)slide.Shapes.Count};
     }
+    internal static int SlideIdAt(int index) => (int)((dynamic)Doc()).Slides[index].SlideID;
+
+    internal static bool IsCurrentPage(int slideId)
+    {
+        object doc = Doc();
+        if (fixedTarget?.App is { } app)
+        {
+            dynamic active = app;
+            if (!Same(doc, (object)active.ActivePresentation) || !Same(fixedTarget.Window, (object)active.ActiveWindow)) return false;
+        }
+        return (int)Current((dynamic)doc, new J()).SlideID == slideId;
+    }
+
+    internal static bool HighlightChanges(int slideId, IReadOnlyList<Move> moves)
+    {
+        try
+        {
+            if (!IsCurrentPage(slideId)) return false;
+            object doc = Doc();
+            dynamic slide = Current((dynamic)doc, new J{{"slideId",slideId}});
+            var ids = moves.Select(m => m.Id).ToHashSet();
+            var indices = new List<object>(ids.Count);
+            for (int i = 1; i <= (int)slide.Shapes.Count; i++)
+                if (ids.Contains((int)slide.Shapes[i].Id)) indices.Add(i);
+            if (indices.Count != ids.Count) return false;
+            slide.Shapes.Range(indices.ToArray()).Select();
+            return true;
+        }
+        catch(Exception e) when (e is COMException or IOException or InvalidOperationException) { return false; }
+    }
+
     public static object Selection()=>SelectionOf((object)Doc());
     public static object SelectionReferences(){
         object doc=Doc();

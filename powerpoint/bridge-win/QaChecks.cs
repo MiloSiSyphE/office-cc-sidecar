@@ -38,6 +38,7 @@ internal static class QaChecks
     internal sealed class AppStub {
         public PresentationsStub Presentations {get;}=new();
         public DocStub? ActivePresentation {get;set;}
+        public WindowStub? ActiveWindow {get;set;}
     }
     internal sealed class DocStub(string path) {
         public string FullName=>path;
@@ -118,6 +119,12 @@ internal static class QaChecks
         try{Office.Bind(foreign,"bad.pptx",app);throw new Exception("failed switch accepted");}catch(IOException){}
         Check(Office.BindingId==firstId&&ReferenceEquals(Office.BoundDocument(),d),"failed switch replaced old binding");
         Check(Office.BoundPath==d.FullName&&Wire.Obj(b.selection).I("slideId")==256,"binding did not publish");
+        Check(!Office.IsCurrentPage(256),"another presentation invalidates the optical page");
+        app.ActivePresentation=d;
+        app.ActiveWindow=anotherWindow;
+        Check(!Office.IsCurrentPage(256),"another window of the same presentation is not the pinned canvas");
+        app.ActiveWindow=w;
+        Check(Office.IsCurrentPage(256)&&!Office.IsCurrentPage(257),"optical page binds both window and slide");
         w.fail=true;
         var tmp=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".pptx");
         try{Check(Office.SaveSnapshotOf(d,tmp)==256&&File.Exists(tmp),"snapshot depends on selection");}
@@ -143,6 +150,14 @@ internal static class QaChecks
         var args=new J{{"columns",new JsonArray(1,3)}};
         Check(turn.Resolve("data_insert",args)=="excel_pair"&&args["rows"]![1]![1]!.GetValue<int>()==142,"selected columns or source");
         Check(args.I("slideId")==256&&args["ids"]![0]!.GetValue<int>()==4,"implicit pinned location");
+        foreach(var op in new[]{"style_fast_apply","optical_align"}){
+            var allowed=new J{{"selectedIds",new JsonArray(4)}};
+            turn.Resolve(op,allowed);
+            Check(allowed.I("slideId")==256&&allowed["ids"]![0]!.GetValue<int>()==4,"scoped optical tool honors the pinned shape");
+            foreach(var outside in new J[]{new(){{"selectedIds",new JsonArray(6)}},new(){{"scope","slide"}},new(){{"selectedIds",new JsonArray()}}}){
+                try{turn.Resolve(op,outside);throw new Exception("optical tool escaped pinned scope");}catch(ArgumentException){}
+            }
+        }
         var named=new J{{"slideId",257}};
         Check(turn.Resolve("chart_create",named)=="excel_pair"&&named.I("slideId")==257&&named["ids"]==null,"explicit target");
         try{turn.Resolve("data_insert",new J{{"mode","delete_slide"}});throw new Exception("invalid action");}catch(ArgumentException){}

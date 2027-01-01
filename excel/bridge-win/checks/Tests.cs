@@ -1,3 +1,4 @@
+using System.Reflection.Metadata;
 using ExcelLive;
 using System.Text.Json;
 using System.Runtime.InteropServices;
@@ -15,23 +16,34 @@ internal static class AlgoTests
         try { action(); } catch(ArgumentException) { tests++; return; }
         throw new Exception(name);
     }
+    static string[] TypeReferences(string assembly)
+    {
+        using var stream = File.OpenRead(assembly);
+        using var pe = new System.Reflection.PortableExecutable.PEReader(stream);
+        var metadata = pe.GetMetadataReader();
+        return metadata.TypeReferences.Select(handle => {
+            var type = metadata.GetTypeReference(handle);
+            return metadata.GetString(type.Namespace) + "." + metadata.GetString(type.Name);
+        }).ToArray();
+    }
+
     static void CheckSelectionTiming()
     {
-        var timing = new SelectionWatchTiming(1000);
-        Check(!timing.CanProbe(1159) && !timing.CanSample(1159), "initial selection waits for a quiet interval");
-        timing.Probed(1160);
-        Check(timing.CanSample(1160) && timing.Sampled(timing.Revision, 1160), "stable initial sample is published");
-        Check(!timing.CanProbe(1479) && timing.CanProbe(1480), "chart focus polling recovers missing events");
-        Check(!timing.CanSample(3659) && timing.CanSample(3660), "heartbeat refreshes an unchanged selection");
-        timing.Changed(1400);
-        var first = timing.Revision;
-        timing.Changed(1460);
-        Check(!timing.CanProbe(1619) && !timing.CanSample(1619), "activation events extend the quiet interval");
-        Check(!timing.Sampled(first, 1620) && timing.CanProbe(1620), "a reentrant event discards the old snapshot");
-        timing.Probed(1620);
-        timing.Changed(1620);
-        Check(!timing.CanSample(1779) && timing.CanProbe(1780), "a newly observed chart waits for a second probe");
-        Check(timing.Sampled(timing.Revision, 1780) && !timing.CanSample(1781), "stable chart is published and pending sampling clears");
+        var timing = new SelectionWatchTiming();
+        Check(timing.Due(1000, false) && !timing.Observe("chart A", 1000), "first chart sample needs confirmation");
+        Check(!timing.Due(1224, false) && timing.Due(1225, false), "new chart uses the fast interval");
+        Check(!timing.Observe("chart B", 1225), "changing chart restarts confirmation");
+        Check(timing.Observe("chart B", 1450), "two matching chart probes confirm focus");
+        Check(timing.Observe("chart B", 2000), "stable chart remains confirmed");
+        Check(!timing.Due(2699, false) && timing.Due(2700, false), "stable background uses 700 ms");
+        Check(!timing.Due(2224, true) && timing.Due(2225, true), "foreground uses 225 ms");
+        timing.Pause(2300);
+        Check(!timing.Due(2524, true) && timing.Due(2525, true), "unsafe window defers the next probe");
+        Check(!timing.Observe("chart B", 2525) && timing.Observe("chart B", 2750), "resume requires fresh confirmation");
+        Check(!timing.Observe(null, 2975) && !timing.Observe(null, 3200), "transient chart focus is never stable");
+        var bridge = typeof(Program).Assembly;
+        Check(!TypeReferences(bridge.Location).Any(name => name.Contains("IConnectionPoint", StringComparison.Ordinal) ||
+            name.EndsWith(".ComEventsHelper", StringComparison.Ordinal)), "bridge contains no COM event subscriptions");
     }
 
     public static void Main()
@@ -40,7 +52,6 @@ internal static class AlgoTests
         TurnChecks.Run();
         AnchorChecks.Run();
         RegistrationChecks.Run();
-        ConnectionChecks.Run();
         StyleChecks.Run();
         SampleChecks.Run();
         BatchChecks.Run();
@@ -51,10 +62,6 @@ internal static class AlgoTests
         DashboardChecks.Run();
         DeliveryChecks.Run();
         HostChecks.Run();
-        Check(ChartHit.Decode(3,2,7)==new ChartHit(2,7),"chart hit point");
-        Check(ChartHit.Decode(0,1,0)==new ChartHit(1,0),"series label");
-        Check(ChartHit.Decode(1,1,2)==null,"axis ignored");
-        Check(ChartHit.Decode(3,-1,8)==null,"missing series");
         CheckSelectionTiming();
         Check(Tool.All.Length==49 && Tool.All.DistinctBy(t=>t.Name).Count()==49,"all tools");
         Tool Spec(string name)=>Tool.All.Single(t=>t.Name==name);

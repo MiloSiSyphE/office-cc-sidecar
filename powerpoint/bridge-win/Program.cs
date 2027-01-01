@@ -49,6 +49,7 @@ internal static class Program
     static void Poll(bool force=false){
         var window=chat==null&&OperatingSystem.IsWindows()&&OleEditing.Monitoring?OleEditing.WindowStatus():null;
         if(window?.anchorInputEnabled==false){
+            Session.ObserveOpticalPage(0);
             OleEditing.Poll(null,window);
             return;
         }
@@ -61,6 +62,7 @@ internal static class Program
             catch(Exception e){Session.ExcelMonitorError(e);}
         }
         string t=Wire.Dump(item);if(force||t!=last){last=t;Wire.Push("selection",item);}
+        Session.ObserveOpticalPage(Wire.Obj(item).I("slideId"));
         Session.SyncPermission();
         if(chat==null)Session.ObserveTweaks();
     }
@@ -135,7 +137,8 @@ internal static class Program
                 return;
             }
             if(op=="style_absorb"){Background(id,ct=>Session.Absorb(a,ct));return;}
-            if(op=="optical_run"){
+            if(op=="optical_run"||(op=="optical_align"&&a.B("previewOnly"))){
+                if(op=="optical_align")a.Remove("consentUpload");
                 if(Office.BoundPath==null)throw new Exception("请先导入或新建演示文稿。");
                 Background(id,ct=>Session.RunOptical(a,ct));return;
             }

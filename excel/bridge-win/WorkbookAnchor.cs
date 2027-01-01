@@ -254,13 +254,13 @@ internal static class WorkbookAnchor
                     Console.WriteLine(JsonSerializer.Serialize(new { @event="anchor_closed",bindingId=id,diagnostics },Program.Json));
                 }
                 if(diagnostics.CleanupHresult is { } cleanup)
-                    throw new ExcelCleanupException($"撤销 Excel 绑定失败（{cleanup}）。");
+                    throw new AnchorCleanupException($"撤销 Excel 绑定失败（{cleanup}）。");
                 return;
             }
-            catch(Exception e) when (e is not OutOfMemoryException and not IOException and not ExcelCleanupException && diagnostics.Stage is not ("ready" or "revoke"))
+            catch(Exception e) when (e is not OutOfMemoryException and not IOException and not AnchorCleanupException && diagnostics.Stage is not ("ready" or "revoke"))
             {
                 if(diagnostics.CleanupHresult is { } cleanup)
-                    throw new ExcelCleanupException($"撤销 Excel 绑定失败（{cleanup}）。", e);
+                    throw new AnchorCleanupException($"撤销 Excel 绑定失败（{cleanup}）。", e);
                 if(stop.IsCancellationRequested) return;
                 diagnostics.Fail(e);
                 app.BoundIdentity=candidate;
@@ -345,3 +345,5 @@ internal sealed class AnchorFailedException(string packet) : Exception("Excel �
 {
     internal string Packet { get; } = packet;
 }
+
+internal sealed class AnchorCleanupException(string message, Exception? inner = null) : Exception(message, inner);

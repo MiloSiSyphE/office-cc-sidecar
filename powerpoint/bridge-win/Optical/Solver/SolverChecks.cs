@@ -9,7 +9,6 @@ internal static class SolverChecks
         void Check(bool ok, string what) { if (!ok) throw new Exception($"solver check failed: {what}"); n++; }
         var slide = new Slide2D(720, 405, []);
         var limits = Constraints.Default(720, 405) with { MinFontPt = 12, MinGap = 6 };
-        double cw = 720.0 / 24, ch = 405.0 / 16;
         bool OnGrid(double v, double cell) => Math.Abs(v / cell - Math.Round(v / cell)) < 1e-6;
 
         // ---- Fast Pass ----
@@ -21,9 +20,11 @@ internal static class SolverChecks
             new ShapeBox(5, "picture", 0, 0, 720, 405, 0, 0)]);
         var snap = GridSnap.Snap(rough, limits);
         var snapped = PlanOps.Apply(rough, snap);
+        Check(snap.Moves.Count > 0, "rough shapes move");
         foreach (var m in snap.Moves)
         {
-            Check(OnGrid(m.X, cw) && OnGrid(m.Y, ch) && OnGrid(m.X + m.W, cw) && OnGrid(m.Y + m.H, ch), $"shape {m.Id} lands on 24x16 lines");
+            var b = rough.Boxes.Single(b => b.Id == m.Id);
+            Check(m.W == b.W && m.H == b.H, "fast pass keeps size");
             Check(m.FontPt == 0, "fast pass never changes fonts");
             Check(m.X >= limits.MarginLeft - 1e-6 && m.Y >= limits.MarginTop - 1e-6 && m.X + m.W <= 720 - limits.MarginRight + 1e-6 && m.Y + m.H <= 405 - limits.MarginBottom + 1e-6, "inside safe area");
         }
@@ -33,6 +34,22 @@ internal static class SolverChecks
         Check(Verifier.Check(snapped, limits, 10).All(v => v.Type != "overlap"), "snap creates no overlap");
         var close = new Slide2D(720, 405, [new ShapeBox(1, "text", 40, 100, 149, 60, 14, 5), new ShapeBox(2, "text", 189.5, 100, 140, 60, 14, 5)]);
         Check(Verifier.Check(PlanOps.Apply(close, GridSnap.Snap(close, limits)), limits, 10).All(v => v.Type != "overlap"), "rounding overlap is repaired");
+        var cards = new Slide2D(960, 540, [
+            new ShapeBox(10, "shape", 111, 80, 30, 21),
+            new ShapeBox(20, "shape", 107, 113, 36, 19, 13, 2),
+            new ShapeBox(30, "shape", 491, 335, 27, 17)]);
+        var fine = Constraints.Default(960, 540);
+        HashSet<int> pick = [20, 30];
+        var finePlan = GridSnap.Snap(cards, fine, pick);
+        var aligned = PlanOps.Apply(cards, finePlan);
+        Check(aligned.Boxes[0] == cards.Boxes[0] && finePlan.Moves.All(m => pick.Contains(m.Id)), "unselected anchor remains stationary");
+        Check(aligned.Boxes[1].X == 108 && aligned.Boxes[1].W == 36 && aligned.Boxes[1].H == 19 && aligned.Boxes[1].FontPt == 13,
+            "locked centerline takes priority over the fine grid without distorting the small card");
+        Check(OnGrid(aligned.Boxes[2].X, 8) && OnGrid(aligned.Boxes[2].Y, 8) && aligned.Boxes[2] != cards.Boxes[2], "isolated shape snaps to the 8 pt baseline at 960×540");
+        Check(GridSnap.Snap(aligned, fine, pick).Moves.Count == 0, "scoped pass is idempotent");
+        var corner = new Slide2D(960, 540, [new ShapeBox(1, "shape", 46, 30, 50, 30)]);
+        var cornerBox = PlanOps.Apply(corner, GridSnap.Snap(corner, fine)).Boxes[0];
+        Check(cornerBox.X >= fine.MarginLeft && cornerBox.Y >= fine.MarginTop, "a nearby corner can enter both safe margins");
         var rnd = new Random(7);
         var many = new Slide2D(720, 405, Enumerable.Range(1, 300).Select(i => new ShapeBox(i, "shape", rnd.Next(36, 600), rnd.Next(24, 330), rnd.Next(20, 90), rnd.Next(10, 50))).ToList());
         var clock = Stopwatch.StartNew();

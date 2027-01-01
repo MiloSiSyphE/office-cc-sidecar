@@ -148,11 +148,11 @@ internal sealed partial class ExcelComClient
             // selection here could leak a user's unrelated, newly selected data.
             int Index(string key) => r.Object.ValueKind==JsonValueKind.Object && r.Object.TryGetProperty(key,out var part)
                 && part.ValueKind==JsonValueKind.Number ? part.GetInt32():0;
-            var hit=new ChartHit(Index("seriesIndex"),Index("pointIndex"));
+            int series=Index("seriesIndex"), point=Index("pointIndex");
             object? detail=r.Kind switch {
                 "table" or "pivotTable"=>RangeObject(picked!),
-                "chart" or "pivotChart"=>ChartSelection(picked!.Object("Chart"),null,hit),
-                "chartSheet"=>ChartSelection(tab,null,hit),
+                "chart" or "pivotChart"=>ChartSelection(picked!.Object("Chart"),null,series,point),
+                "chartSheet"=>ChartSelection(tab,null,series,point),
                 "shape" or "slicer"=>ShapeSelection(book,picked!,r.Sheet),
                 _=>null
             };

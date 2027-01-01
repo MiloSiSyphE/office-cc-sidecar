@@ -52,6 +52,13 @@
   <ol id="stages"><li data-stage="ShadowClone"><b>影子克隆</b><small></small></li><li data-stage="GeometrySolve"><b>几何求解</b><small></small></li><li data-stage="VisualReview"><b>视觉评审</b><small></small></li><li data-stage="Apply"><b>应用画布</b><small></small></li></ol>
   <div class="row"><small id="opticalDetail"></small><button id="opticalStop">取消</button></div>
  </div>
+ <section id="opticalPreview" class="card" aria-labelledby="previewTitle" hidden>
+  <strong id="previewTitle"></strong>
+  <ul id="previewChanges"></ul>
+  <p id="previewScores" hidden></p><p id="previewSummary" hidden></p>
+  <div class="row"><button id="previewApply" class="primary">应用到画布</button><button id="previewDiscard">放弃</button></div>
+ </section>
+ <div id="fastFeedback" class="row" hidden><span id="fastFeedbackText" role="status"></span><button id="fastUndo">撤销</button></div>
  <div id="quick" role="toolbar" aria-label="快捷样式工具栏">
   <button data-do="absorb" id="absorb">吸收样式</button>
   <button data-do="applyFast" id="applyFast">应用样式·快速</button>

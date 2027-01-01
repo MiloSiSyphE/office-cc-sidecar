@@ -50,13 +50,30 @@ internal static class OpticalHost
         return new Slide2D((double)doc.PageSetup.SlideWidth, (double)doc.PageSetup.SlideHeight, boxes);
     }
 
+    internal sealed record ShapeContent(int Id, string Name, string Text, double Rotation);
+
+    internal static ShapeContent[] Content(int slideId, bool includeText = true)
+    {
+        dynamic slide = ((dynamic)Office.BoundDocument()).Slides.FindBySlideID(slideId);
+        var content = new List<ShapeContent>();
+        for (int i = 1; i <= (int)slide.Shapes.Count; i++)
+        {
+            dynamic shape = slide.Shapes[i];
+            string text = includeText && shape.HasTextFrame != 0 && shape.TextFrame.HasText != 0
+                ? (string)shape.TextFrame.TextRange.Text : "";
+            content.Add(new ShapeContent((int)shape.Id, (string)shape.Name, text, (double)shape.Rotation));
+        }
+        return content.OrderBy(x => x.Id).ToArray();
+    }
+
     public sealed class Cloner : IShadowCloner
     {
         public string Clone(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             string path = Path.Combine(Path.GetTempPath(), "pptlive-shadow-" + Guid.NewGuid().ToString("N") + ".pptx");
-            ((dynamic)Office.BoundDocument()).SaveCopyAs(path, SaveAsOpenXml);
+            try { ((dynamic)Office.BoundDocument()).SaveCopyAs(path, SaveAsOpenXml); }
+            catch { File.Delete(path); throw; }
             return path;
         }
     }
@@ -95,7 +112,8 @@ internal static class OpticalHost
             {
                 if (!byId.TryGetValue(m.Id, out var o)) throw new IOException($"目标对象 #{m.Id} 已不存在，未写入。");
                 dynamic sh = o;
-                if ((int)sh.Type == 6) throw new IOException($"对象 #{m.Id} 是组合，未写入。");
+                if ((int)sh.Type == 6 || Math.Abs((double)sh.Rotation) > 0.01)
+                    throw new IOException($"对象 #{m.Id} 为固定对象，未写入。");
                 double font = 0;
                 try { if (sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0) font = (double)sh.TextFrame.TextRange.Font.Size; } catch (COMException) { }
                 targets.Add((m, sh, new[] { (double)sh.Left, (double)sh.Top, (double)sh.Width, (double)sh.Height }, font));
@@ -107,7 +125,10 @@ internal static class OpticalHost
                 {
                     ct.ThrowIfCancellationRequested();
                     dynamic sh = t.shape;
-                    sh.Left = (float)t.move.X; sh.Top = (float)t.move.Y; sh.Width = (float)t.move.W; sh.Height = (float)t.move.H;
+                    if (Math.Abs(t.move.W - t.before[2]) > 0.005) sh.Width = (float)t.move.W;
+                    if (Math.Abs(t.move.H - t.before[3]) > 0.005) sh.Height = (float)t.move.H;
+                    if (Math.Abs(t.move.X - (double)sh.Left) > 0.005) sh.Left = (float)t.move.X;
+                    if (Math.Abs(t.move.Y - (double)sh.Top) > 0.005) sh.Top = (float)t.move.Y;
                     if (t.move.FontPt > 0 && sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0) sh.TextFrame.TextRange.Font.Size = (float)t.move.FontPt;
                     done++;
                 }
@@ -119,7 +140,7 @@ internal static class OpticalHost
                     {
                         dynamic sh = t.shape;
                         sh.Left = (float)t.before[0]; sh.Top = (float)t.before[1]; sh.Width = (float)t.before[2]; sh.Height = (float)t.before[3];
-                        if (t.font > 0 && sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0) sh.TextFrame.TextRange.Font.Size = (float)t.font;
+                        if (t.move.FontPt > 0 && t.font > 0 && sh.HasTextFrame != 0 && sh.TextFrame.HasText != 0) sh.TextFrame.TextRange.Font.Size = (float)t.font;
                     }
                     catch (COMException) { }
                 if (e is OperationCanceledException) throw;

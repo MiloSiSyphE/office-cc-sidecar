@@ -25,7 +25,7 @@ window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name
  case 'status':return info;
  case 'open_documents':return [{key:'fixed-window-A',name:'同名.pptx',path:'C:/One/同名.pptx',window:1},{key:'fixed-window-B',name:'同名.pptx',path:'C:/Two/同名.pptx',window:2}];
  case 'connect_document':
-   info={...info,original:true,bound:true,path:'C:/Two/同名.pptx',undo:0};
+   info={...info,bindingId:'original',original:true,bound:true,path:'C:/Two/同名.pptx',undo:0};
    return {status:info,selection:slide,overview:{slides:[{count:2},{count:9}]}};
  case 'tools':return [{name:'layout_preview'},{name:'data_insert'}];
  case 'selection_read':return slide;
@@ -34,7 +34,7 @@ window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name
  case 'template_choose':info.profile.templateName=args.path;return {};
  case 'new':if(window.fail){window.fail=false;info.pending='Pending.pptx';throw Error('模拟绑定失败');}
  case 'open':case 'rewind':case 'attach':case 'reconnect':
-   info.pending=null;info.original=false;info.bindingLost=false;info.bound=true;info.path=slide.name;info.history=[];info.undo=0;
+   info.pending=null;info.bindingId='work';info.original=false;info.bindingLost=false;info.bound=true;info.path=slide.name;info.history=[];info.undo=0;
    return {status:info,selection:slide,overview:{slides:[{count:2},{count:9}]}};
  case 'chat':
    if(window.hold)await new Promise(r=>window.release=r);
@@ -50,10 +50,13 @@ window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name
  case 'style_rename':styles.items.find(x=>x.id===args.id).name=args.name;return snap();
  case 'style_delete':styles.items=styles.items.filter(x=>x.id!==args.id);if(styles.active===args.id)styles.active=null;return snap();
  case 'style_rollback':styles.items.find(x=>x.id===args.id).version=args.version;return snap();
- case 'style_apply_fast':info.undo=1;return {moved:7,profile:styles.items.find(x=>x.id===styles.active).name};
+ case 'style_apply_fast':info.undo=1;return {moved:7,profile:styles.items.find(x=>x.id===styles.active).name,message:'已微调 7 个对象。'};
  case 'optical_prepare':return prepare;
  case 'optical_run':return new Promise(r=>window.finishOptical=r);
  case 'optical_cancel':return {cancelled:true};
+ case 'optical_resolve_plan':
+   if(args.action==='apply'){window.canvasWrites=(window.canvasWrites||0)+1;info.undo++;return {message:'已应用到画布'};}
+   return {message:'已放弃预览方案'};
  case 'tweak_confirm':{const it=styles.items.find(x=>x.id===styles.active);it.versions.push(it.version+1);it.version++;return {profile:it.name,version:it.version};}
  case 'tweak_dismiss':return {};
  case 'permission_decide':if(window.decideFail)throw Error('主机拒绝了这项决定');return window.decideReply||{ok:true};
@@ -221,8 +224,14 @@ with sync_playwright() as p:
  assert second.get_by_role('button',name='设为当前样式').count()==1 and page.locator('#profileName').inner_text().endswith('周报 v1')
  shot('absorb')
  # fast apply refreshes status so the rollback button can light up
- click('applyFast');page.get_by_text('移动 7 处').wait_for()
- assert got('style_apply_fast',{}) and page.locator('#undo').is_enabled()
+ assert page.locator('#applyFast').inner_text()=='对齐选中 (4)' and page.locator('#opticalBtn').inner_text()=='光学优化选中 (4)'
+ selected_args=dict(scope='selection',selectedIds=[4,6,8,10],slideId=257,bindingId='work')
+ whole_args=dict(scope='slide',selectedIds=[],slideId=257,bindingId='work')
+ click('applyFast');page.get_by_text('已微调 7 个对象 ·').wait_for()
+ assert got('style_apply_fast',selected_args) and page.locator('#undo').is_enabled() and page.locator('#fastUndo').is_enabled()
+ page.locator('#fastUndo').click();page.locator('#confirm button[value=yes]').click()
+ assert got('rewind',{})
+ page.wait_for_function("document.getElementById('fastFeedback').hidden")
  # keyboard: arrow keys walk the enabled buttons, Escape closes the menu
  page.locator('#absorb').focus()
  for want in ['applyFast','opticalBtn','profileChip','absorb']:
@@ -262,7 +271,7 @@ with sync_playwright() as p:
  shot('optical-confirm')
  page.locator('#opticalDlg button[value=cancel]').click();assert dlg.is_hidden() and count('optical_run')==0
  click('optical');dlg.wait_for();page.locator('#opticalDlg button[value=yes]').click()
- assert got('optical_run',{'consentUpload':False})
+ assert got('optical_run',{**selected_args,'consentUpload':False,'previewOnly':True})
  strip=page.locator('#opticalStrip');strip.wait_for()
  assert stages()==[['影子克隆','pending','等待'],['几何求解','pending','等待'],['视觉评审','pending','等待'],['应用画布','pending','等待']]
  assert '仅本地几何' in page.locator('#opticalLabel').inner_text()
@@ -274,19 +283,24 @@ with sync_playwright() as p:
  page.wait_for_function("document.querySelector('[data-stage=VisualReview]').dataset.state==='skipped'")
  assert stages()==[['影子克隆','done','完成'],['几何求解','done','完成'],['视觉评审','skipped','已跳过'],['应用画布','pending','等待']]
  assert '已跳过视觉评审' in page.locator('#opticalDetail').inner_text()
- emit('optical',dict(stage='Apply',state='running',detail=''))
- page.wait_for_function("document.querySelector('[data-stage=Apply]').dataset.state==='running'");shot('optical-progress')
- emit('optical',dict(stage='Apply',state='done',detail=''))
- page.evaluate("finishOptical({outcome:'geometry_only',visual:'skipped',moved:6,message:'已读回核对'})")
- page.wait_for_function("document.getElementById('opticalStop').textContent==='收起'")
- done=page.locator('#opticalDetail').inner_text()
- assert '已完成（仅本地几何）' in done and '移动 6 处' in done and '已读回核对' in done
- assert disabled('absorb','applyFast','opticalBtn','profileChip')==[False,False,False,False]
+ emit('optical',dict(stage='Apply',state='skipped',detail='preview'))
+ def finish_preview(plan_id, scope='selection'):
+    page.wait_for_function("typeof window.finishOptical==='function'")
+    page.evaluate("([planId,scope])=>finishOptical({outcome:'preview_only',visual:'reviewed',moved:1,message:'方案已就绪',critic:{whitespace:8,contrast:9,flow:7,balance:8,summary:'布局清晰'},preview:{planId,scope,bindingId:'work',slideId:257,expiresUtc:new Date(Date.now()+300000).toISOString(),changedObjects:[{id:4,name:'<b>数字</b>',dx:1.25,dy:-2,dw:0,dh:0,fontDelta:1}]}})",[plan_id,scope])
+    page.locator('#opticalPreview').wait_for()
+    settled()
+ finish_preview('discard-me')
+ assert '留白 8/10 · 对比 9/10 · 阅读流 7/10 · 平衡 8/10' in page.locator('#previewScores').inner_text()
+ assert page.locator('#previewSummary').inner_text()=='布局清晰' and '<b>数字</b> (#4)' in page.locator('#previewChanges').inner_text()
+ assert page.locator('#previewChanges b').count()==0 and count('optical_resolve_plan')==0
+ shot('optical-preview')
+ page.locator('#previewDiscard').click();assert got('optical_resolve_plan',{'planId':'discard-me','action':'discard'})
+ assert page.locator('#opticalPreview').is_hidden() and page.evaluate('window.canvasWrites||0')==0
  page.locator('#opticalStop').click();assert strip.is_hidden()
  # explicit consent for this turn only, cancel mid-run, nothing remembered
  click('optical');dlg.wait_for();assert not page.locator('#consentUpload').is_checked()
  page.locator('#consentUpload').check();assert '上传' in page.locator('#opticalMode').inner_text() and '仅本地几何' not in page.locator('#opticalMode').inner_text()
- page.locator('#opticalDlg button[value=yes]').click();assert got('optical_run',{'consentUpload':True}) and count('optical_run')==2
+ page.locator('#opticalDlg button[value=yes]').click();assert got('optical_run',{**selected_args,'consentUpload':True,'previewOnly':True}) and count('optical_run')==2
  strip.wait_for();emit('optical',dict(stage='ShadowClone',state='running',detail=''))
  page.locator('#opticalStop').click();assert got('optical_cancel',{}) and page.locator('#opticalStop').is_disabled()
  page.evaluate("finishOptical({outcome:'cancelled',visual:'',moved:0,message:'已按你的要求停止'})")
@@ -294,6 +308,21 @@ with sync_playwright() as p:
  assert '已取消' in page.locator('#opticalDetail').inner_text() and stages()[3][1]=='idle'
  page.locator('#opticalStop').click()
  click('optical');dlg.wait_for();assert not page.locator('#consentUpload').is_checked();page.locator('#opticalDlg button[value=cancel]').click()
+ # Selection labels and whole-slide previews follow the canvas even when automatic reference capture is off.
+ page.evaluate("document.getElementById('auto').checked=false;events.bridge({payload:{event:'selection',data:{...slide,shapes:[]}}})")
+ assert page.locator('#applyFast').inner_text()=='应用样式·快速' and page.locator('#opticalBtn').inner_text()=='高级光学对齐'
+ click('optical');dlg.wait_for();page.locator('#opticalDlg button[value=yes]').click()
+ assert got('optical_run',{**whole_args,'consentUpload':False,'previewOnly':True})
+ finish_preview('apply-me','slide')
+ page.locator('#previewApply').click();assert got('optical_resolve_plan',{'planId':'apply-me','action':'apply'})
+ assert page.locator('#opticalPreview').is_hidden() and page.evaluate('window.canvasWrites')==1
+ settled()
+ page.evaluate('window.finishOptical=null')
+ click('optical');dlg.wait_for();page.locator('#opticalDlg button[value=yes]').click()
+ finish_preview('stale','slide')
+ page.evaluate("events.bridge({payload:{event:'selection',data:{...slide,slideId:256,shapes:[]}}})")
+ assert page.locator('#opticalPreview').is_hidden() and count('optical_resolve_plan')==2
+ page.evaluate("document.getElementById('auto').checked=true;events.bridge({payload:{event:'selection',data:slide}})")
  # a run started by an agent tool drives the same strip
  for event in [('ShadowClone','running'),('GeometrySolve','failed'),('Apply','failed')]:
     emit('optical',dict(stage=event[0],state=event[1],detail='求解失败' if event[1]=='failed' else ''))
@@ -377,7 +406,7 @@ with sync_playwright() as p:
  assert page.locator('#uploadRow').is_hidden() and not page.locator('#consentUpload').is_checked()
  mode=page.locator('#opticalMode').inner_text();assert '仅本地几何' in mode and '原件只读，页面不会上传' in mode
  page.evaluate("document.getElementById('consentUpload').checked=true")
- page.locator('#opticalDlg button[value=yes]').click();assert got('optical_run',{'consentUpload':False})
+ page.locator('#opticalDlg button[value=yes]').click();assert got('optical_run',{**selected_args,'bindingId':'original','consentUpload':False,'previewOnly':True})
  page.evaluate("finishOptical({outcome:'preview_only',visual:'',moved:0,message:'只读原件，未写入。'})")
  page.wait_for_function("document.getElementById('opticalStop').textContent==='收起'")
  assert '仅预览，原稿未改动' in page.locator('#opticalDetail').inner_text() and not page.evaluate("ops.some(x=>x.op==='style_apply_fast')")

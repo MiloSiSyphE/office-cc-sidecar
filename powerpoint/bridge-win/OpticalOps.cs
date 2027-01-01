@@ -11,6 +11,13 @@ internal static partial class Session
     static readonly ManualTweakTracker tweaks = new();
     sealed record OverloadState(OverloadCard Card, Slide2D Slide, Constraints Limits, string Binding, int SlideId);
     static OverloadState? overload;
+    sealed record OpticalPage(string Binding, int SlideId);
+    sealed record PendingOptical(string Id, OpticalPage Page, long Deadline, Slide2D Before,
+        OpticalHost.ShapeContent[] Content, Plan Plan);
+    static OpticalPage? previewPage;
+    static PendingOptical? pendingOptical;
+    static readonly TimeSpan PreviewLifetime = TimeSpan.FromMinutes(5);
+
     static int trackedSlide;
     static long nextTweakPoll;
 
@@ -94,6 +101,7 @@ internal static partial class Session
                 };
             case "style_fast_apply": return FastApply(a, inAgent);
             case "optical_align": return AlignLocal(a, inAgent);
+            case "optical_resolve_plan" when !inAgent: return ResolveOptical(a);
             default: return null;
         }
     }
@@ -101,27 +109,126 @@ internal static partial class Session
     static int TargetSlide(J a)
     {
         int id = a.I("slideId");
+        if (id <= 0 && a.I("slideIndex") > 0) id = Office.SlideIdAt(a.I("slideIndex"));
         if (id <= 0) id = Wire.Obj(Office.Selection()).I("slideId");
         if (id <= 0) throw new ArgumentException("请先在 PowerPoint 中选择要整理的页面。");
         return id;
+    }
+
+    static void RequireToolbarTarget(J a, OpticalPage page)
+    {
+        if (a["bindingId"] != null && (a.S("bindingId") != page.Binding || !IsOpticalPage(page)))
+            throw new InvalidOperationException("文稿或页面已变化，请重新选择。");
+    }
+
+    static HashSet<int>? OpticalSelection(J a, Slide2D live, J selection, int slideId)
+    {
+        string scope = a.S("scope");
+        if (scope is not ("" or "slide" or "selection")) throw new ArgumentException("对齐范围无效。");
+        if (scope == "slide") return null;
+        var ids = (a["selectedIds"] ?? a["ids"]) switch
+        {
+            JsonArray list => list.Select(x => x?.GetValue<int>() ?? 0).ToHashSet(),
+            null => selection.I("slideId") == slideId && selection["shapes"] is JsonArray shapes
+                ? shapes.OfType<J>().Select(x => x.I("id")).ToHashSet() : [],
+            _ => throw new ArgumentException("选区必须是对象 ID 数组。"),
+        };
+        if (ids.Count == 0) return null;
+        if (!ids.IsSubsetOf(live.Boxes.Select(b => b.Id)))
+            throw new ArgumentException("选区包含已失效的对象，请重新选择。");
+        return ids;
+    }
+
+    static object[] OpticalChanges(Slide2D before, Plan plan, OpticalHost.ShapeContent[] content)
+    {
+        var boxes = before.Boxes.ToDictionary(b => b.Id);
+        var names = content.ToDictionary(x => x.Id, x => x.Name);
+        return plan.Moves.Select(m =>
+        {
+            var b = boxes[m.Id];
+            return (object)new { id = m.Id, name = names[m.Id],
+                dx = m.X - b.X, dy = m.Y - b.Y, dw = m.W - b.W, dh = m.H - b.H,
+                fontDelta = m.FontPt > 0 ? m.FontPt - b.FontPt : 0 };
+        }).ToArray();
+    }
+
+    static void ApplyOptical(int slideId, Slide2D before, Plan plan, bool snapshot)
+    {
+        if (snapshot) SnapshotNow();
+        var back = new OpticalHost.Writer(slideId).Apply(plan, CancellationToken.None);
+        if (!back.Verified || !PlanOps.SameSlide(PlanOps.Apply(before, plan), before with { Boxes = back.Actual }))
+            throw new IOException("写回后读回与方案不一致，请回退本轮后重试。");
+        tweaks.Begin(Office.BindingId!, before with { Boxes = back.Actual });
+        trackedSlide = slideId;
     }
 
     static object FastApply(J a, bool inAgent)
     {
         int slideId = TargetSlide(a);
         var live = OpticalHost.ReadLive(slideId);
+        if (!inAgent) RequireToolbarTarget(a, new OpticalPage(Office.BindingId!, slideId));
         var profile = ActiveProfile();
-        var plan = GridSnap.Snap(live, StyleConstraints.From(profile, live.Width, live.Height));
+        var selected = OpticalSelection(a, live, Wire.Obj(Office.Selection()), slideId);
+        var plan = GridSnap.Snap(live, StyleConstraints.From(profile, live.Width, live.Height), selected);
         string label = profile?.S("name") is { Length: > 0 } n ? n : "默认";
-        if (plan.Moves.Count == 0) return new { moved = 0, profile = label, verified = true, message = "已经贴合网格，无需移动。" };
-        if (!inAgent || !agentSnapshot) SnapshotNow();
-        var back = new OpticalHost.Writer(slideId).Apply(plan, CancellationToken.None);
-        var expected = PlanOps.Apply(live, plan);
-        if (!back.Verified || !PlanOps.SameSlide(expected, live with { Boxes = back.Actual }))
-            throw new IOException("写回后读回与网格方案不一致，请回退本轮后重试。");
-        tweaks.Begin(Office.BindingId!, live with { Boxes = back.Actual });
-        trackedSlide = slideId;
-        return new { moved = plan.Moves.Count, profile = label, verified = true, message = $"已把 {plan.Moves.Count} 个对象吸附到 24×16 网格。" };
+        if (plan.Moves.Count == 0) return new { moved = 0, profile = label, verified = true, changedObjects = Array.Empty<object>(), message = "当前布局无需微调。" };
+        var changedObjects = OpticalChanges(live, plan, OpticalHost.Content(slideId, includeText: false));
+        ClearOpticalPlan();
+        ApplyOptical(slideId, live, plan, !inAgent || !agentSnapshot);
+        bool highlighted = Office.HighlightChanges(slideId, plan.Moves);
+        return new { moved = plan.Moves.Count, profile = label, verified = true, changedObjects, highlighted, message = $"已微调 {plan.Moves.Count} 个对象。" };
+    }
+
+    static bool IsOpticalPage(OpticalPage page)
+    {
+        try { return Office.BindingId == page.Binding && !Office.BindingLost && Office.IsCurrentPage(page.SlideId); }
+        catch (Exception e) when (e is COMException or IOException or InvalidOperationException or ArgumentException) { return false; }
+    }
+
+    static void ClearOpticalPlan()
+    {
+        if (pendingOptical == null) return;
+        string planId = pendingOptical.Id;
+        pendingOptical = null;
+        Wire.Push("optical_plan_invalidated", new { planId });
+    }
+
+    internal static void ObserveOpticalPage(int slideId)
+    {
+        if (previewPage is { } running && (running.SlideId != slideId || !IsOpticalPage(running))) previewPage = null;
+        if (pendingOptical is { } plan && (Environment.TickCount64 >= plan.Deadline ||
+            plan.Page.SlideId != slideId || !IsOpticalPage(plan.Page))) ClearOpticalPlan();
+    }
+
+    static bool SameOpticalBaseline(OpticalPage page, Slide2D before, OpticalHost.ShapeContent[] content)
+    {
+        if (!IsOpticalPage(page)) return false;
+        var now = OpticalHost.ReadLive(page.SlideId);
+        return before.Width == now.Width && before.Height == now.Height &&
+            before.Boxes.OrderBy(b => b.Id).SequenceEqual(now.Boxes.OrderBy(b => b.Id)) &&
+            content.SequenceEqual(OpticalHost.Content(page.SlideId));
+    }
+
+    static object ResolveOptical(J a)
+    {
+        string action = a.S("action");
+        if (action is not ("apply" or "discard")) throw new ArgumentException("请选择应用或放弃方案。");
+        if (pendingOptical is not { } plan || a.S("planId") != plan.Id)
+            throw new InvalidOperationException("方案已失效，请重新预览。");
+        ClearOpticalPlan();
+        if (action == "discard") return new { outcome = "discarded", moved = 0, message = "已放弃预览方案。" };
+        Office.RequireWritable();
+        if (Environment.TickCount64 >= plan.Deadline || !SameOpticalBaseline(plan.Page, plan.Before, plan.Content))
+            throw new InvalidOperationException("页面、文稿或对象已变化，请重新预览。");
+        var page = plan.Page;
+        var changedObjects = OpticalChanges(plan.Before, plan.Plan, plan.Content);
+        PushStage(new OpticalProgress(OpticalStage.Apply, "running"));
+        try { ApplyOptical(page.SlideId, plan.Before, plan.Plan, snapshot: true); }
+        catch { PushStage(new OpticalProgress(OpticalStage.Apply, "failed")); throw; }
+        PushStage(new OpticalProgress(OpticalStage.Apply, "done"));
+        bool highlighted = Office.HighlightChanges(page.SlideId, plan.Plan.Moves);
+        return new { outcome = "applied", moved = plan.Plan.Moves.Count, verified = true, changedObjects, highlighted,
+            message = $"已应用到画布，调整了 {plan.Plan.Moves.Count} 个对象。" };
     }
 
     static string OutcomeName(OpticalOutcomeKind k) => k switch
@@ -131,7 +238,7 @@ internal static partial class Session
     };
 
     /// <summary>Finishes a pipeline run on the STA: overload card, tweak tracking and the reply.</summary>
-    static object Finish(OpticalOutcome outcome, Slide2D before, int slideId, string binding, Constraints limits)
+    static object Finish(OpticalOutcome outcome, Slide2D before, int slideId, string binding, Constraints limits, object? preview = null)
     {
         if (outcome.Card != null)
         {
@@ -146,7 +253,7 @@ internal static partial class Session
         var critic = OpticalCriticDetails(outcome.Review);
         Log("optical", new J { { "slideId", slideId } }, OutcomeName(outcome.Kind), new { visual = outcome.Visual, rounds = outcome.Rounds, critic });
         return new { outcome = OutcomeName(outcome.Kind), visual = outcome.Visual, rounds = outcome.Rounds, critic,
-            moved = outcome.Plan?.Moves.Count ?? 0, message = outcome.Message, overload = outcome.Card?.ToJson() };
+            moved = outcome.Plan?.Moves.Count ?? 0, message = outcome.Message, overload = outcome.Card?.ToJson(), preview };
     }
 
     internal static object? OpticalCriticDetails(CriticReview? review)
@@ -171,11 +278,12 @@ internal static partial class Session
         int slideId = TargetSlide(a);
         var live = OpticalHost.ReadLive(slideId);
         var limits = StyleConstraints.From(ActiveProfile(), live.Width, live.Height);
+        var selected = OpticalSelection(a, live, Wire.Obj(Office.Selection()), slideId);
         string binding = Office.BindingId!;
         var boundary = new LiveBoundary(slideId, binding, snapshot: !inAgent || !agentSnapshot, direct: true, CancellationToken.None);
         var pipeline = new OpticalPipeline(boundary, boundary, boundary, null, () => OpticalHost.ReadLive(slideId),
             () => Office.BindingId != binding || Office.BindingLost, PushStage, OpticalTemp());
-        var outcome = pipeline.Run(new OpticalRequest(OpticalHost.SlideIndexOf(slideId), Office.Original, false, limits), CancellationToken.None);
+        var outcome = pipeline.Run(new OpticalRequest(OpticalHost.SlideIndexOf(slideId), Office.Original, false, limits, SelectedIds: selected, PreviewOnly: a.B("previewOnly")), CancellationToken.None);
         return Finish(outcome, live, slideId, binding, limits);
     }
 
@@ -185,19 +293,55 @@ internal static partial class Session
     /// </summary>
     internal static object RunOptical(J a, CancellationToken ct)
     {
+        bool previewOnly = a.B("previewOnly");
         var start = Program.OnSta(() =>
         {
             int slideId = TargetSlide(a);
-            return (slideId, binding: Office.BindingId!, original: Office.Original, index: OpticalHost.SlideIndexOf(slideId), live: OpticalHost.ReadLive(slideId));
+            var page = new OpticalPage(Office.BindingId!, slideId);
+            RequireToolbarTarget(a, page);
+            if (previewOnly && !IsOpticalPage(page)) throw new InvalidOperationException("请切回已绑定文稿的目标页。");
+            var live = OpticalHost.ReadLive(slideId);
+            var selected = OpticalSelection(a, live, Wire.Obj(Office.Selection()), slideId);
+            var content = previewOnly ? OpticalHost.Content(slideId) : [];
+            var limits = StyleConstraints.From(ActiveProfile(), live.Width, live.Height);
+            int index = OpticalHost.SlideIndexOf(slideId);
+            ClearOpticalPlan();
+            if (previewOnly) previewPage = page;
+            return (page, original: Office.Original, index, live, selected, content, limits);
         }, ct);
-        var limits = StyleConstraints.From(ActiveProfile(), start.live.Width, start.live.Height);
-        bool consent = a.B("consentUpload") && !start.original && Agent.Find() != null;
-        var boundary = new LiveBoundary(start.slideId, start.binding, snapshot: true, direct: false, ct);
-        var pipeline = new OpticalPipeline(boundary, boundary, boundary, consent ? new ClaudeCli() : null,
-            () => Program.OnSta(() => OpticalHost.ReadLive(start.slideId), ct),
-            () => Program.OnSta(() => Office.BindingId != start.binding || Office.BindingLost, ct), PushStage, OpticalTemp());
-        var outcome = pipeline.Run(new OpticalRequest(start.index, start.original, consent, limits), ct);
-        return Program.OnSta(() => Finish(outcome, start.live, start.slideId, start.binding, limits), CancellationToken.None);
+        var page = start.page;
+        try
+        {
+            bool consent = a.B("consentUpload") && !start.original && Agent.Find() != null;
+            var boundary = new LiveBoundary(page.SlideId, page.Binding, snapshot: true, direct: false, ct);
+            var pipeline = new OpticalPipeline(boundary, boundary, boundary, consent ? new ClaudeCli() : null,
+                () => Program.OnSta(() => OpticalHost.ReadLive(page.SlideId), ct),
+                () => Program.OnSta(() => Office.BindingId != page.Binding || Office.BindingLost ||
+                    (previewOnly && (!ReferenceEquals(previewPage, page) || !IsOpticalPage(page))), ct), PushStage, OpticalTemp());
+            var outcome = pipeline.Run(new OpticalRequest(start.index, start.original, consent, start.limits,
+                SelectedIds: start.selected, PreviewOnly: previewOnly), ct);
+            return Program.OnSta(() =>
+            {
+                object? preview = null;
+                if (previewOnly && outcome.Kind == OpticalOutcomeKind.PreviewOnly && !start.original && outcome.Plan is { Moves.Count: > 0 } plan)
+                {
+                    if (ct.IsCancellationRequested || !ReferenceEquals(previewPage, page) ||
+                        !SameOpticalBaseline(page, start.live, start.content))
+                        outcome = outcome with { Kind = OpticalOutcomeKind.Stale, Plan = null, Message = "页面、文稿或对象已变化，请重新预览。" };
+                    else
+                    {
+                        string planId = Guid.NewGuid().ToString("N");
+                        pendingOptical = new PendingOptical(planId, page, Environment.TickCount64 + (long)PreviewLifetime.TotalMilliseconds,
+                            start.live, start.content, plan);
+                        preview = new { planId, bindingId = page.Binding, slideId = page.SlideId,
+                            scope = start.selected == null ? "slide" : "selection", expiresUtc = DateTimeOffset.UtcNow + PreviewLifetime,
+                            changedObjects = OpticalChanges(start.live, plan, start.content) };
+                    }
+                }
+                return Finish(outcome, start.live, page.SlideId, page.Binding, start.limits, preview);
+            }, CancellationToken.None);
+        }
+        finally { Program.OnSta(() => { if (ReferenceEquals(previewPage, page)) previewPage = null; return 0; }, CancellationToken.None); }
     }
 
     /// <summary>The only bridge from COM-free code to OpticalHost. Direct on the STA, marshalled otherwise.</summary>

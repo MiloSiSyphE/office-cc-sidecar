@@ -339,7 +339,7 @@ function Wait-ExcelObject([string]$Kind,[string]$Name) {
         if ($message.event -ne 'selection_changed' -or !$message.object) { continue }
         if ($message.object.kind -eq $Kind -and $message.object.name -eq $Name) {
             Assert-Smoke ($message.workbook -eq $bookName) 'Watcher followed a different workbook'
-            return
+            return $message.object
         }
     }
     throw "Object not detected $Kind $Name"
@@ -487,10 +487,14 @@ try {
         Release-ExcelObject $objects
         $frame = $objects = $null
     }
-    Wait-ExcelObject 'chart' 'SalesChart'
+    $watchedChart = Wait-ExcelObject 'chart' 'SalesChart'
+    Assert-Smoke ($watchedChart.title -eq 'Sales' -and $watchedChart.chartType -eq 51 -and
+        $watchedChart.seriesCount -eq 1 -and $watchedChart.series[0].points -gt 0) 'Read-only watcher missed native chart metadata'
     $currentChart = Invoke-ExcelTool 'get_active_context'
     Assert-Smoke ($currentChart.sheet -eq 'Report' -and $currentChart.selection.object.kind -eq 'chart' -and
-        $currentChart.selection.object.name -eq 'SalesChart') 'Selected chart was not identified'
+        $currentChart.selection.object.name -eq 'SalesChart' -and
+        $currentChart.selection.object.id -eq $watchedChart.id -and
+        $currentChart.selection.object.series[0].formula -eq $watchedChart.series[0].formula) 'Context and watcher disagree on selected chart identity'
     if ($IncludeStyle) {
         $chartStyle = Invoke-StyleProbe -Tab 'Report' -Address '' -ObjectName 'SalesChart'
         Assert-Smoke ($chartStyle.kind -eq 'chart' -and $chartStyle.sampled -eq 1 -and
