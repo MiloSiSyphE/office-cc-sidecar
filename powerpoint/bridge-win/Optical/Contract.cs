@@ -79,4 +79,5 @@ internal interface ILlmClient
     string Complete(string system, string prompt, string? imagePath, CancellationToken ct);
 }
 
-internal sealed class LlmUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
+internal class LlmUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
+internal sealed class LlmEmptyReplyException() : LlmUnavailableException("Claude Code returned an empty reply.");

@@ -7,8 +7,10 @@ internal enum OpticalOutcomeKind { Applied, GeometryOnly, PreviewOnly, Overload,
 internal sealed record OpticalOutcome(OpticalOutcomeKind Kind, string Visual, Plan? Plan, OverloadCard? Card, int Rounds,
     string Message, WriteBack? Written = null, CriticReview? Review = null);
 
-internal sealed record CriticReview(CriticVerdict LastVerdict, string StopReason, IReadOnlyList<CriticRoundIssue> HintIssues);
+internal sealed record CriticReview(CriticVerdict? LastVerdict, string StopReason, IReadOnlyList<CriticRoundIssue> HintIssues,
+    IReadOnlyList<CriticFormatIssue> FormatErrors);
 internal sealed record CriticRoundIssue(int Round, int? Id, string Reason);
+internal sealed record CriticFormatIssue(int Round, int Attempt, string Reason);
 
 internal sealed record OpticalRequest(int SlideIndex, bool OriginalReadOnly, bool ConsentUpload, Constraints? Constraints = null, int MaxCriticRounds = 3);
 
@@ -16,7 +18,7 @@ internal sealed record OpticalRequest(int SlideIndex, bool OriginalReadOnly, boo
 /// Deep Pass orchestration: shadow clone -> geometry solve -> visual review -> one-shot apply.
 /// Everything here is COM-free. COM is reached only through the injected boundary interfaces.
 /// Hard rules: overload and every non-apply outcome write NOTHING to the pinned deck; the upload of a
-/// render needs this turn's explicit consent; the temp PNG is deleted after its single review.
+/// render needs this turn's explicit consent; each round deletes its temporary render directory.
 /// </summary>
 internal sealed class OpticalPipeline(
     IShadowCloner cloner, ISlideRenderer renderer, ISlideWriter writer, ILlmClient? llm,
@@ -120,6 +122,7 @@ internal sealed class OpticalPipeline(
         var current = PlanOps.Apply(original, plan);
         var rendered = original;
         var issues = new List<CriticRoundIssue>();
+        var formatErrors = new List<CriticFormatIssue>();
         void Record(int round, IEnumerable<CriticHintIssue> rejected) =>
             issues.AddRange(rejected.Select(h => new CriticRoundIssue(round, h.Id, h.Reason)));
         while (rounds < req.MaxCriticRounds)
@@ -130,23 +133,41 @@ internal sealed class OpticalPipeline(
             Directory.CreateDirectory(dir);
             string png = Path.Combine(dir, "slide.png");
             CriticVerdict verdict;
+            int attempt = 1;
             try
             {
                 ShadowDeck.ApplyPlan(shadow, req.SlideIndex, PlanOps.Diff(rendered, current));
                 rendered = current;
                 renderer.RenderPng(shadow, req.SlideIndex, png, ct);
-                verdict = VlmCritic.Review(llm!, png, current, ct);
+                try { verdict = VlmCritic.Review(llm!, png, current, ct); }
+                catch (VlmCritic.CriticFormatException e) when (rounds == 1)
+                {
+                    formatErrors.Add(new(rounds, attempt, "format_error: " + e.Message));
+                    review = new CriticReview(null, "critic_format", issues, formatErrors);
+                    ct.ThrowIfCancellationRequested();
+                    attempt++;
+                    verdict = VlmCritic.Review(llm!, png, current, ct, strictRetry: true);
+                }
             }
-            catch (Exception e) when (e is LlmUnavailableException or VlmCritic.CriticFormatException)
+            catch (VlmCritic.CriticFormatException e)
             {
-                string reason = e is LlmUnavailableException ? "llm_unavailable" : "critic_format";
-                if (review != null) review = review with { StopReason = reason };
-                return (plan, "skipped:" + reason);
+                formatErrors.Add(new(rounds, attempt, "format_error: " + e.Message));
+                review = new CriticReview(review?.LastVerdict, "critic_format", issues, formatErrors);
+                return (plan, "skipped:critic_format");
             }
-            finally { VlmCritic.Delete(png); }
+            catch (LlmUnavailableException)
+            {
+                if (review != null) review = review with { StopReason = "llm_unavailable" };
+                return (plan, "skipped:llm_unavailable");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, recursive: true); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
 
             Record(rounds, verdict.RejectedHints);
-            review = new CriticReview(verdict, "passed", issues);
+            review = new CriticReview(verdict, "passed", issues, formatErrors);
             plan = PlanOps.Diff(original, current);
             if (verdict.Pass) return (plan, "reviewed");
             if (verdict.Hints.Count == 0)

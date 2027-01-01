@@ -142,14 +142,16 @@ fn monitor(
                 }
                 if !target.is_null() && ready_to_follow(own, target) {
                     let foreground = unsafe { GetForegroundWindow() };
-                    if foreground != last_foreground {
-                        if foreground == target {
-                            raise(own, HWND_TOP);
-                        } else if foreground == own {
+                    if foreground != last_foreground && foreground == target {
+                        if follow_foreground(own, target) {
+                            last_foreground = foreground;
+                        }
+                    } else {
+                        if foreground != last_foreground && foreground == own {
                             raise(target, own);
                         }
+                        last_foreground = foreground;
                     }
-                    last_foreground = foreground;
                 } else {
                     last_foreground = null_mut();
                 }
@@ -287,6 +289,63 @@ fn raise(w: HWND, after: HWND) -> bool {
             POSITION_FLAGS | SWP_NOSIZE | SWP_NOMOVE,
         ) != 0
     }
+}
+
+fn follow_foreground(own: HWND, target: HWND) -> bool {
+    let flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSIZE | SWP_NOMOVE;
+    let place = |after| unsafe { SetWindowPos(own, after, 0, 0, 0, 0, flags) != 0 };
+    let topmost = |w| unsafe { GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_TOPMOST as isize != 0 };
+    let placed = || unsafe { GetWindow(target, GW_HWNDNEXT) == own && !topmost(own) };
+    let keep_normal_band = || {
+        if topmost(own) {
+            place(HWND_NOTOPMOST);
+        }
+        if topmost(own) {
+            // HWND_BOTTOM also clears topmost if demotion did not take effect.
+            place(HWND_BOTTOM);
+        }
+        !topmost(own)
+    };
+
+    if unsafe { IsHungAppWindow(own) != 0 || GetForegroundWindow() != target } {
+        return false;
+    }
+    if !keep_normal_band() {
+        return false;
+    }
+    if topmost(target) {
+        // Keep the sidebar in the normal band even if PowerPoint is topmost.
+        let raised = place(HWND_TOP);
+        return keep_normal_band() && raised;
+    }
+    if placed() || (place(target) && placed()) {
+        return true;
+    }
+    if !keep_normal_band() {
+        return false;
+    }
+    // Avoid flashing over the editor if its placement has not settled yet.
+    let Some((_, ppt)) = bounds(target) else {
+        return false;
+    };
+    let Some((_, sidebar)) = bounds(own) else {
+        return false;
+    };
+    let overlaps = ppt.x < sidebar.x + sidebar.w
+        && sidebar.x < ppt.x + ppt.w
+        && ppt.y < sidebar.y + sidebar.h
+        && sidebar.y < ppt.y + ppt.h;
+    if overlaps || unsafe { GetForegroundWindow() != target } || !ready_to_follow(own, target) {
+        return false;
+    }
+    // A normal-band request from a background process can leave the sidebar
+    // behind a maximized window. Promote and demote synchronously on our HWND.
+    place(HWND_TOPMOST);
+    if !keep_normal_band() || unsafe { GetForegroundWindow() != target } || topmost(target) {
+        return false;
+    }
+    place(target);
+    keep_normal_band() && placed()
 }
 
 fn position(w: HWND, goal: BoxPx, bring_to_top: bool) -> bool {

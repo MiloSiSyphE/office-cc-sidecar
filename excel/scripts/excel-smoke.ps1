@@ -443,19 +443,27 @@ try {
         $charts.charts[0].series.Count -eq 1 -and $charts.charts[0].series[0].points -eq 2) 'Unexpected chart binding'
     Write-Host 'PASS native chart creation and inspection'
     $reportSheet = $sheets.Item('Report')
-    [void]$reportSheet.Activate()
-    $objects = $reportSheet.ChartObjects()
-    $frame = $objects.Item('SalesChart')
-    [void]$frame.Activate()
-    Wait-ExcelObject 'chart' 'SalesChart'
-    $currentChart = Invoke-ExcelTool 'get_active_context'
-    Assert-Smoke ($currentChart.selection.object.name -eq 'SalesChart') 'Active chart was not identified'
     if ($IncludeStyle) {
         $styledChart = Invoke-ExcelTool 'modify_chart' @{
             sheet='Report'; chart_name='SalesChart'; expected_workbook=$bookName
             series_index=1; series_name=$chart.chart.series[0].name; series_color_hex='#365ACB'
         }
-        [void]$frame.Activate()
+    }
+    $null = Invoke-ExcelTool 'worksheet_view' @{sheet='Report';action='goto';cell='F2'}
+    try {
+        $objects = $reportSheet.ChartObjects()
+        $frame = $objects.Item('SalesChart')
+        [void]$frame.Select($true)
+    } finally {
+        Release-ExcelObject $frame
+        Release-ExcelObject $objects
+        $frame = $objects = $null
+    }
+    Wait-ExcelObject 'chart' 'SalesChart'
+    $currentChart = Invoke-ExcelTool 'get_active_context'
+    Assert-Smoke ($currentChart.sheet -eq 'Report' -and $currentChart.selection.object.kind -eq 'chart' -and
+        $currentChart.selection.object.name -eq 'SalesChart') 'Selected chart was not identified'
+    if ($IncludeStyle) {
         $chartStyle = Invoke-StyleProbe -Tab 'Report' -Address '' -ObjectName 'SalesChart'
         Assert-Smoke ($chartStyle.kind -eq 'chart' -and $chartStyle.sampled -eq 1 -and
             $chartStyle.suggested.primaryColor -eq '#365ACB') 'Wrong chart sample'

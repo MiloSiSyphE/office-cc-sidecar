@@ -102,26 +102,45 @@ internal sealed class ClaudeCli(IProcessRunner? runner = null, Func<string?>? fi
 
     static string Reply(ProcessResult r)
     {
-        var json = ParseJson(r.Stdout);
-        string text = json?["result"]?.ToString() ?? "";
+        var json = FindResult(r.Stdout);
+        string text = Text(json?["result"] ?? json?["content"]);
         if (r.ExitCode != 0 || json == null || (json["is_error"] is JsonValue flag && flag.TryGetValue<bool>(out var failed) && failed))
         {
             string why = string.IsNullOrWhiteSpace(text) ? r.Stderr : text;
             why = string.Join(' ', why.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             throw new LlmUnavailableException($"Claude Code failed (exit {r.ExitCode}). {(why.Length > 200 ? why[..200] : why)}".Trim());
         }
-        return string.IsNullOrWhiteSpace(text) ? throw new LlmUnavailableException("Claude Code returned an empty reply.") : text;
+        return string.IsNullOrWhiteSpace(text) ? throw new LlmEmptyReplyException() : text;
     }
 
-    /// <summary>The whole output, or its last line when the CLI printed notices before the JSON result.</summary>
-    static J? ParseJson(string stdout)
+    static string Text(JsonNode? node)
     {
-        var lines = stdout.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var candidate in new[] { stdout.Trim(), lines.LastOrDefault() ?? "" })
+        if (node is J message) node = message["content"];
+        if (node is JsonArray parts)
+            return string.Concat(parts.OfType<J>().Where(p => String(p["type"]) == "text").Select(p => String(p["text"])));
+        return String(node) ?? "";
+    }
+
+    static string? String(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    static J? FindResult(string stdout)
+    {
+        static bool IsResult(J o) => String(o["type"]) == "result" ||
+            (!o.ContainsKey("type") && (o.ContainsKey("result") || o.ContainsKey("is_error")));
+        static J? Parse(string candidate)
         {
-            try { if (JsonNode.Parse(candidate) is J o) return o; }
-            catch (JsonException) { }
+            try
+            {
+                return JsonNode.Parse(candidate) switch
+                {
+                    J o when IsResult(o) => o,
+                    JsonArray events => events.OfType<J>().LastOrDefault(IsResult),
+                    _ => null,
+                };
+            }
+            catch (Exception e) when (e is JsonException or ArgumentException) { return null; }
         }
-        return null;
+        // Ignore notices, assistant tool calls and tool results. Only use the terminal result envelope.
+        return Parse(stdout) ?? stdout.Split('\n').Reverse().Select(Parse).FirstOrDefault(result => result != null);
     }
 }

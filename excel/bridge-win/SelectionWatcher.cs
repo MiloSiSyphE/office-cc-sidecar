@@ -25,25 +25,22 @@ internal static class SelectionWatcher
 
     static readonly Guid Events = new("00024413-0000-0000-c000-000000000046"); // Excel.AppEvents
 
-    // Only mark dirty during an Excel callback. Re-entering a busy COM server
-    // to read a range inside the callback can stall the Excel UI.
     sealed class Subscription : IDisposable
     {
-        readonly object application,frame,workbook;
+        readonly Com app;
         readonly List<(int id, Delegate callback)> handlers = new();
-        public long Due { get; set; }
+        public SelectionWatchTiming Timing { get; } = new(Environment.TickCount64);
         static readonly Guid ChartEvents = new("0002440f-0000-0000-c000-000000000046");
-        ComScope? chartLease;
-        Com? activeChart;
+        ComScope? observedLease, chartLease;
+        Com? observedChart, activeChart;
         string? focus;
-        readonly Action<int,int,int> onElement;
+        Action<int,int,int>? onElement;
         public ChartHit? Hit { get; private set; }
+        public object? HitChart => activeChart?.Raw;
+
         public Subscription(Com app)
         {
-            application = app.Raw;
-            frame = app.Frame.Raw;
-            workbook = app.Book.Raw;
-            onElement = (element,series,point) => { Hit=ChartHit.Decode(element,series,point); Dirty(); };
+            this.app = app;
             try
             {
                 Listen(1558, (Action<object,object>)Changed); // SheetSelectionChange
@@ -55,55 +52,74 @@ internal static class SelectionWatcher
         }
         void Listen(int id, Delegate handler)
         {
-            ComEventsHelper.Combine(application, Events, id, handler);
+            ComEventsHelper.Combine(app.Raw, Events, id, handler);
             handlers.Add((id, handler));
         }
-        void Changed(object first, object second)
-        {
-            Dirty();
-            ComScope.Release(second);
-            ComScope.Release(first);
-        }
-        void Activated(object sheet)
-        {
-            Dirty();
-            ComScope.Release(sheet);
-        }
-        void Dirty() => Due = Environment.TickCount64 + 100;
-        // The lease for an event source must survive the sampling batch, and
-        // must be released on this same STA when the user leaves the chart.
-        public void CheckFocus()
+
+        // Event arguments are borrowed from the COM sink. Releasing a shared
+        // RCW here can enter Excel mid-callback or invalidate a live lease.
+        void Changed(object _, object __) => Dirty();
+        void Activated(object _) => Dirty();
+        void Dirty() => Timing.Changed(Environment.TickCount64);
+
+        public void CheckFocus(long revision)
         {
             ComScope? fresh = new();
             try
             {
-                string next = ExcelComClient.FocusKey(new Com(fresh,frame),workbook,out var chart);
-                if (next==focus && ReferenceEquals(activeChart?.Raw,chart?.Raw)) return;
-                DetachChart();
-                focus=next;
-                if (chart!=null)
+                string? next = ExcelComClient.FocusKey(new Com(fresh, app.Frame.Raw), app.Book.Raw, out var chart);
+                if (revision != Timing.Revision) return;
+                if (next == null || next != focus || !ReferenceEquals(observedChart?.Raw, chart?.Raw))
                 {
-                    activeChart=chart; chartLease=fresh; fresh=null;
-                    try { ComEventsHelper.Combine(chart.Raw,ChartEvents,235,onElement); }
-                    catch(Exception e) { Console.Error.WriteLine("Chart.Select: "+e.Message); }
+                    observedLease?.Dispose();
+                    observedLease = chart == null ? null : fresh;
+                    if (observedLease != null) fresh = null;
+                    observedChart = chart;
+                    focus = next;
+                    Dirty();
+                    return;
                 }
-                // Focus changes via polling are already sampled after the click.
-                if (Due==0) Due=Environment.TickCount64;
+                if (ReferenceEquals(activeChart?.Raw, chart?.Raw)) return;
+
+                // Wait for the same chart on two quiet, ready probes before
+                // walking its parent chain or changing the connection point.
+                if (chart != null) WorkbookAnchor.RequireOwner(chart, app.Book.Raw);
+                if (revision != Timing.Revision) return;
+                DetachChart();
+                if (chart == null || revision != Timing.Revision) return;
+                activeChart = chart;
+                chartLease = fresh;
+                fresh = null;
+                onElement = (element, series, point) =>
+                {
+                    if (!ReferenceEquals(activeChart, chart)) return;
+                    Hit = ChartHit.Decode(element, series, point);
+                    Dirty();
+                };
+                try { ComEventsHelper.Combine(chart.Raw, ChartEvents, 235, onElement); }
+                catch (Exception e) { Console.Error.WriteLine("Chart.Select: " + e.Message); }
             }
             finally { fresh?.Dispose(); }
         }
+
         void DetachChart()
         {
-            if(activeChart!=null)
-                try { ComEventsHelper.Remove(activeChart.Raw,ChartEvents,235,onElement); }
-                catch(Exception e) { Console.Error.WriteLine("Chart unhook: "+e.Message); }
-            Hit=null; activeChart=null; chartLease?.Dispose(); chartLease=null;
+            var chart = activeChart;
+            activeChart = null;
+            Hit = null;
+            if (chart != null && onElement != null)
+                try { ComEventsHelper.Remove(chart.Raw, ChartEvents, 235, onElement); }
+                catch (Exception e) { Console.Error.WriteLine("Chart unhook: " + e.Message); }
+            onElement = null;
+            chartLease?.Dispose();
+            chartLease = null;
         }
         public void Dispose()
         {
             DetachChart();
+            observedLease?.Dispose();
             foreach (var h in handlers)
-                try { ComEventsHelper.Remove(application, Events, h.id, h.callback); }
+                try { ComEventsHelper.Remove(app.Raw, Events, h.id, h.callback); }
                 catch (Exception e) { Console.Error.WriteLine($"Unsubscribe: {e.Message}"); }
             handlers.Clear();
         }
@@ -144,7 +160,8 @@ internal static class SelectionWatcher
                 // A different XLMAIN can have the same sheet, address and preview.
                 // Always send the first sample on a new connection.
                 last = null;
-                long nextTarget = 0, nextFocus = 0, nextRefresh = Environment.TickCount64 + 2500;
+                var timing = subscription.Timing;
+                long nextTarget = 0;
                 while (!stop.IsCancellationRequested)
                 {
                     if (!Pump()) return;
@@ -154,20 +171,33 @@ internal static class SelectionWatcher
                         nextTarget = now + 150;
                         if (ExcelWindow.Target() != root) break;
                     }
-                    if (now>=nextFocus || subscription.Due>0 && now>=subscription.Due)
+                    if (timing.CanProbe(now) || timing.CanSample(now))
                     {
-                        WorkbookAnchor.Verify(app,root);
-                        subscription.CheckFocus();
-                        nextFocus=now+320;
-                    }
-                    // Heartbeat recovers missed events (EnableEvents=False), stale previews and COM disconnects.
-                    if (subscription.Due > 0 ? now >= subscription.Due : now >= nextRefresh)
-                    {
-                        subscription.Due = 0;
-                        nextRefresh = now + 2500;
-                        using var batch = scope.Batch();
-                        var snapshot = ExcelComClient.Selection(app, root, subscription.Hit);
-                        if (subscription.Due == 0) Notify(snapshot);
+                        long revision = timing.Revision;
+                        if (app.Get("Ready") is not true)
+                        {
+                            timing.Changed(Environment.TickCount64);
+                            Notify(new { @event = "selection_unavailable", message = "Excel 正在编辑或忙碌，结束后将自动恢复。已保留引用和草稿。" });
+                        }
+                        else if (revision == timing.Revision)
+                        {
+                            WorkbookAnchor.Verify(app, root);
+                            if (revision == timing.Revision)
+                            {
+                                // Probe first even on heartbeats, before reading a full chart snapshot.
+                                subscription.CheckFocus(revision);
+                                timing.Probed(Environment.TickCount64);
+                            }
+                            if (revision == timing.Revision && timing.CanSample(Environment.TickCount64))
+                            {
+                                object? snapshot;
+                                using (scope.Batch())
+                                    snapshot = ExcelComClient.Selection(app, root, subscription.Hit,
+                                        chart => revision == timing.Revision && ReferenceEquals(chart, subscription.HitChart));
+                                if (snapshot == null) timing.Changed(Environment.TickCount64);
+                                else if (timing.Sampled(revision, Environment.TickCount64)) Notify(snapshot);
+                            }
+                        }
                     }
                     MsgWaitForMultipleObjectsEx(0, 0, 16, 0x04FF, 4);
                 }

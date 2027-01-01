@@ -15,6 +15,25 @@ internal static class AlgoTests
         try { action(); } catch(ArgumentException) { tests++; return; }
         throw new Exception(name);
     }
+    static void CheckSelectionTiming()
+    {
+        var timing = new SelectionWatchTiming(1000);
+        Check(!timing.CanProbe(1159) && !timing.CanSample(1159), "initial selection waits for a quiet interval");
+        timing.Probed(1160);
+        Check(timing.CanSample(1160) && timing.Sampled(timing.Revision, 1160), "stable initial sample is published");
+        Check(!timing.CanProbe(1479) && timing.CanProbe(1480), "chart focus polling recovers missing events");
+        Check(!timing.CanSample(3659) && timing.CanSample(3660), "heartbeat refreshes an unchanged selection");
+        timing.Changed(1400);
+        var first = timing.Revision;
+        timing.Changed(1460);
+        Check(!timing.CanProbe(1619) && !timing.CanSample(1619), "activation events extend the quiet interval");
+        Check(!timing.Sampled(first, 1620) && timing.CanProbe(1620), "a reentrant event discards the old snapshot");
+        timing.Probed(1620);
+        timing.Changed(1620);
+        Check(!timing.CanSample(1779) && timing.CanProbe(1780), "a newly observed chart waits for a second probe");
+        Check(timing.Sampled(timing.Revision, 1780) && !timing.CanSample(1781), "stable chart is published and pending sampling clears");
+    }
+
     public static void Main()
     {
         VisualChecks.Run();
@@ -35,6 +54,7 @@ internal static class AlgoTests
         Check(ChartHit.Decode(0,1,0)==new ChartHit(1,0),"series label");
         Check(ChartHit.Decode(1,1,2)==null,"axis ignored");
         Check(ChartHit.Decode(3,-1,8)==null,"missing series");
+        CheckSelectionTiming();
         Check(Tool.All.Length==49 && Tool.All.DistinctBy(t=>t.Name).Count()==49,"all tools");
         Tool Spec(string name)=>Tool.All.Single(t=>t.Name==name);
         JsonElement Json(string json)=>JsonSerializer.Deserialize<JsonElement>(json);

@@ -7,6 +7,7 @@ internal sealed partial class ExcelComClient
 {
     const string RangeId = "00020846-0000-0000-c000-000000000046";
     const string FrameId = "000208cf-0000-0000-c000-000000000046";
+    const string ChartAreaId = "000208cc-0000-0000-c000-000000000046";
     const string PointId = "0002086a-0000-0000-c000-000000000046";
     const string SeriesId = "0002086b-0000-0000-c000-000000000046";
     const string SlicerId = "000244c8-0000-0000-c000-000000000046";
@@ -101,7 +102,8 @@ internal sealed partial class ExcelComClient
             {
                 part = point ? "point" : "series";
                 seriesIndex = Probe(()=>Locate(entries,s,64));
-                if (point && hit is not {Point: >0}) pointIndex = Probe(()=>Locate(s.Object("Points"),selected,32));
+                if (point && seriesIndex != null && hit is not {Point: >0})
+                    pointIndex = Probe(() => Locate(s.Object("Points"), selected, 32));
             }
         }
         if (hit is { Series: >0 } h && h.Series <= count && (seriesIndex == null || h.Series == seriesIndex))
@@ -130,6 +132,14 @@ internal sealed partial class ExcelComClient
         if (shapes == null) return null;
         if (shapes.Int("Count") != 1) throw new InvalidOperationException("请仅选择一个图形或图表。");
         return shapes.Item(1);
+    }
+
+    static Com? SelectedChart(Com selection, out Com? shape)
+    {
+        shape = null;
+        if (selection.Is(FrameId)) return selection.Object("Chart");
+        shape = SelectedShape(selection);
+        return shape?.Int("Type") == 3 ? shape.Object("Chart") : null;
     }
 
     static object ShapeSelection(Com book, Com shape, string sheet)
@@ -162,20 +172,24 @@ internal sealed partial class ExcelComClient
         return new {kind="shape",id=ObjectStamp(shape,"shape"),name,range=anchor,shapeType=type,title=Clip(text)};
     }
 
+    static bool IsChartElement(Com selection) => selection.Is(ChartAreaId) || selection.Is(PointId) || selection.Is(SeriesId);
+
     // Cheap probe for changes that do not fire SheetSelectionChange (drawings,
     // embedded charts and chart sheets). Full context is sampled on changes.
-    internal static string FocusKey(Com frame, object workbook, out Com? chart)
+    internal static string? FocusKey(Com frame, object workbook, out Com? chart)
     {
         chart=frame.Maybe("ActiveChart");
-        if(chart!=null) {
-            WorkbookAnchor.RequireOwner(chart,workbook);
-            return "chart:"+chart.Text("Name");
-        }
-        var sel=frame.Maybe("Selection");
-        if(sel == null) return "none";
-        WorkbookAnchor.RequireOwner(sel,workbook);
-        if(sel.Is(RangeId)) return "range";
-        return "drawing:" + Probe(()=>SelectedShape(sel)?.Text("Name") ?? "", "");
+        if (chart != null) return "chart";
+        var sel = frame.Maybe("Selection");
+        if (sel == null) return "none";
+        if (sel.Is(RangeId)) return "range";
+        // ActiveChart can lag behind the selection during in-place activation.
+        // Wait for the chart instead of opening ShapeRange on an editor element.
+        if (IsChartElement(sel)) return null;
+        // A chart frame can be selected without activating the embedded editor.
+        WorkbookAnchor.RequireOwner(sel, workbook);
+        if (sel.Is(FrameId)) return "chart-frame:" + sel.Text("Name");
+        return "drawing:" + Probe(() => SelectedShape(sel)?.Text("Name") ?? "", "");
     }
 
     static string SheetStamp(Com sheet)
@@ -217,7 +231,7 @@ internal sealed partial class ExcelComClient
         return frame;
     }
 
-    public static object Selection(Com app, nint root, ChartHit? hit=null)
+    public static object? Selection(Com app, nint root, ChartHit? hit = null, Func<object?, bool>? acceptChart = null)
     {
         CheckWindow(app,root);
         var book=app.Book;
@@ -227,13 +241,22 @@ internal sealed partial class ExcelComClient
         object Snapshot(Com? area,object? obj,object[]? areas=null,string? union=null) =>
             BindingSnapshot(identity,sheet,sheetId,area,obj,areas,union);
         object snapshot;
-        var chart=app.Frame.Maybe("ActiveChart");
-        var selection=Probe(()=>app.Frame.Maybe("Selection"));
-        if(chart!=null) WorkbookAnchor.RequireOwner(chart,book.Raw);
-        if(selection!=null) WorkbookAnchor.RequireOwner(selection,book.Raw);
-        if (chart != null) snapshot=Snapshot(null,ChartSelection(chart,selection,hit));
-        else if (selection != null && selection.Is(RangeId))
+        var chart = app.Frame.Maybe("ActiveChart");
+        if (acceptChart?.Invoke(chart?.Raw) == false) return null;
+        var selection = Probe(() => app.Frame.Maybe("Selection"));
+        if (acceptChart?.Invoke(chart?.Raw) == false) return null;
+        // An active chart can expose a transient ChartArea or plot element as
+        // Selection. Only the chart and any selected series/point are relevant.
+        if (chart != null)
         {
+            WorkbookAnchor.RequireOwner(chart, book.Raw);
+            snapshot = Snapshot(null, ChartSelection(chart, selection, hit));
+        }
+        else if (selection == null)
+            throw new InvalidOperationException("当前 Excel 对象无法识别，请重新点选。");
+        else if (selection.Is(RangeId))
+        {
+            WorkbookAnchor.RequireOwner(selection, book.Raw);
             var parts=selection.Object("Areas");
             int count=parts.Int("Count");
             if (count is <1 or >ReferencePlan.MaxReferences)
@@ -255,9 +278,20 @@ internal sealed partial class ExcelComClient
         }
         else
         {
-            var shape=selection==null ? null : SelectedShape(selection);
-            if(shape==null) throw new InvalidOperationException("当前 Excel 对象无法识别，请重新点选。");
-            snapshot=Snapshot(null,shape.Int("Type")==3 ? ChartSelection(shape.Object("Chart"),null,null) : ShapeSelection(book,shape,sheet));
+            if (IsChartElement(selection))
+            {
+                if (acceptChart != null) return null;
+                throw new InvalidOperationException("Excel 图表选区正在变化，请重试。");
+            }
+            WorkbookAnchor.RequireOwner(selection, book.Raw);
+            chart = SelectedChart(selection, out var shape);
+            if (chart != null)
+            {
+                WorkbookAnchor.RequireOwner(chart, book.Raw);
+                snapshot = Snapshot(null, ChartSelection(chart, null, null));
+            }
+            else if (shape != null) snapshot = Snapshot(null, ShapeSelection(book, shape, sheet));
+            else throw new InvalidOperationException("当前 Excel 对象无法识别，请重新点选。");
         }
         CheckWindow(app,root);
         if (app.Frame.Object("ActiveSheet").Text("Name")!=sheet)

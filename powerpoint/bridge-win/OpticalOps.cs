@@ -155,9 +155,10 @@ internal static partial class Session
         var v = review.LastVerdict;
         return new
         {
-            whitespace = v.Whitespace, contrast = v.Contrast, flow = v.Flow, balance = v.Balance,
-            summary = v.Summary, stopReason = review.StopReason,
+            whitespace = v?.Whitespace, contrast = v?.Contrast, flow = v?.Flow, balance = v?.Balance,
+            summary = v?.Summary, stopReason = review.StopReason,
             hintIssues = review.HintIssues.Select(h => new { round = h.Round, id = h.Id, reason = h.Reason }).ToArray(),
+            formatErrors = review.FormatErrors.Select(e => new { round = e.Round, attempt = e.Attempt, reason = e.Reason }).ToArray(),
         };
     }
 

@@ -453,7 +453,17 @@ internal static class StyleChecks
             catch (LlmUnavailableException e) { return e; }
         }
         Check(Failure(_ => new ProcessResult(1, "{\"is_error\":true,\"result\":\"Not logged in\"}", ""))?.Message.Contains("Not logged in") == true, "is_error becomes LlmUnavailableException");
-        Check(Failure(_ => new ProcessResult(2, "garbage", "boom")) != null && Failure(_ => new ProcessResult(0, "garbage", "")) != null && Failure(_ => Ok("  ")) != null, "non-zero exit, unreadable output and empty reply are unavailable");
+        Check(Failure(_ => new ProcessResult(2, "garbage", "boom")) != null && Failure(_ => new ProcessResult(0, "garbage", "")) != null && Failure(_ => Ok("  ")) is LlmEmptyReplyException, "non-zero exit, unreadable output and empty reply stay distinct");
+        const string multipart = """
+            {"type":"result","result":[{"type":"text","text":"he"},{"type":"tool_use","input":{"text":"secret"}},{"type":"thinking","text":"secret"},{"type":"text","text":"llo"}]}
+            """;
+        const string eventLine = """{"type":"assistant","message":{"content":[{"type":"text","text":"untrusted intermediate text"}]}}""";
+        string Output(string stdout) => new ClaudeCli(new FakeRunner(_ => new(0, stdout, "")), () => "/fake/claude").Complete("s", "p", null, default);
+        Check(Output(eventLine + "\n" + multipart + "\nnotice after result") == "hello" && Output($"[{eventLine},{multipart}]") == "hello",
+            "selects the terminal result and joins only text blocks in order");
+        Check(Failure(_ => new(0, """{"type":"result","result":[{"type":"tool_result","text":"secret"}]}""", "")) is LlmEmptyReplyException &&
+            Failure(_ => new(0, eventLine, "")) is LlmUnavailableException and not LlmEmptyReplyException,
+            "tool-only result is empty and an assistant event alone is not a result");
         Check(Failure(_ => throw new TimeoutException(), TimeSpan.FromSeconds(7))?.Message.Contains("7 seconds") == true && Failure(_ => throw new IOException("spawn failed")) != null, "timeout and start failure are unavailable");
         using var stop = new CancellationTokenSource();
         stop.Cancel();

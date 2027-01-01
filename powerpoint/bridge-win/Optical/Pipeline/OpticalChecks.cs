@@ -31,7 +31,9 @@ internal static class OpticalChecks
         public readonly string Dir = Path.Combine(Path.GetTempPath(), "optical-checks-" + Guid.NewGuid().ToString("N"));
         public string Live => Path.Combine(Dir, "live.pptx");
         public int Clones, Renders, Writes, LlmCalls; public bool Stale; public Func<WriteBack, WriteBack>? Tamper; public Action? DuringReview;
-        public List<string> Shadows = new(), Prompts = new(), Stages = new(); public List<bool> ImageExistedAtCall = new();
+        public List<string> Shadows = new(), Prompts = new(), Stages = new();
+        public List<string?> Images = new();
+        public List<bool> ImageExistedAtCall = new();
         public List<Slide2D> Rendered = new();
         public Queue<string> Replies = new(); public bool LlmAvailable = true; public Exception? LlmThrows;
         public Harness(params Spec[] shapes) { Directory.CreateDirectory(Dir); BuildDeck(Live, shapes); }
@@ -65,7 +67,8 @@ internal static class OpticalChecks
             public bool Available => h.LlmAvailable;
             public string Complete(string system, string prompt, string? imagePath, CancellationToken ct)
             {
-                h.LlmCalls++; h.Prompts.Add(system + "\n" + prompt); h.ImageExistedAtCall.Add(imagePath != null && File.Exists(imagePath));
+                h.LlmCalls++; h.Prompts.Add(system + "\n" + prompt); h.Images.Add(imagePath);
+                h.ImageExistedAtCall.Add(imagePath != null && File.Exists(imagePath));
                 h.DuringReview?.Invoke();
                 if (h.LlmThrows != null) throw h.LlmThrows;
                 return h.Replies.Count > 0 ? h.Replies.Dequeue() : Pass;
@@ -75,6 +78,7 @@ internal static class OpticalChecks
         public OpticalPipeline Pipeline() => new(new Cloner(this), new Renderer(this), new Writer(this), new Llm(this), () => LiveSlide, () => Stale, p => Stages.Add($"{p.Stage}:{p.State}"), Dir);
         public void Dispose() { try { Directory.Delete(Dir, true); } catch (IOException) { } }
         public bool PngLeft => Directory.EnumerateFiles(Dir, "*.png", SearchOption.AllDirectories).Any();
+        public bool RenderDirLeft => Directory.EnumerateDirectories(Dir, "render-*").Any();
         public bool ShadowLeft => Shadows.Any(File.Exists);
     }
 
@@ -121,6 +125,50 @@ internal static class OpticalChecks
             Check(o.Plan!.Moves.Count > 0, "suggested state kept for HITL exit 1");
         }
 
+        using (var h = new Harness(Messy()))
+        {
+            h.LlmThrows = new LlmEmptyReplyException();
+            h.DuringReview = () => { if (h.LlmCalls == 2) h.LlmThrows = null; };
+            var o = h.Pipeline().Run(req with { ConsentUpload = true }, CancellationToken.None);
+            Check(o.Visual == "reviewed" && o.Rounds == 1 && h.Renders == 1 && h.LlmCalls == 2 &&
+                h.Images.Distinct().Count() == 1 && h.ImageExistedAtCall.All(x => x), "format retry reuses the same render in the first round");
+            Check(!h.Prompts[0].Contains("exactly one JSON object") && h.Prompts[1].Contains("exactly one JSON object") &&
+                o.Review?.FormatErrors.SequenceEqual([new(1, 1, "format_error: no_text")]) == true,
+                "strict retry records the sanitized reason after recovery");
+            Check(!h.PngLeft && !h.RenderDirLeft, "retry success removes render directory");
+        }
+        using (var h = new Harness(Messy()))
+        {
+            h.Replies.Enqueue("SECRET slide text");
+            h.Replies.Enqueue("{SECRET malformed}");
+            var o = h.Pipeline().Run(req with { ConsentUpload = true }, CancellationToken.None);
+            Check(o.Kind == OpticalOutcomeKind.GeometryOnly && o.Visual == "skipped:critic_format" && h.Renders == 1 && h.LlmCalls == 2 &&
+                !h.PngLeft && !h.RenderDirLeft && o.Review is { LastVerdict: null, StopReason: "critic_format" },
+                "first-round format failures stop after one retry and remove the render directory");
+            var details = System.Text.Json.JsonSerializer.Serialize(o.Review?.FormatErrors);
+            Check(details.Contains("format_error: no_json_object") && details.Contains("format_error: malformed_json") &&
+                !details.Contains("SECRET") && !details.Contains("slide.png"), "diagnostics include short reasons only");
+        }
+        using (var h = new Harness(Messy()))
+        {
+            h.Replies.Enqueue(Fail);
+            h.Replies.Enqueue("{}");
+            var o = h.Pipeline().Run(req with { ConsentUpload = true }, CancellationToken.None);
+            Check(o.Visual == "skipped:critic_format" && o.Rounds == 2 && h.LlmCalls == 2 && !h.RenderDirLeft &&
+                o.Review?.LastVerdict is { Whitespace: 5 } &&
+                o.Review.FormatErrors.SequenceEqual([new(2, 1, "format_error: missing_or_invalid_scores")]),
+                "later format failure retains the previous verdict and does not retry");
+        }
+        using (var h = new Harness(Messy()))
+        {
+            using var cts = new CancellationTokenSource();
+            h.Replies.Enqueue("{}");
+            h.DuringReview = cts.Cancel;
+            var o = h.Pipeline().Run(req with { ConsentUpload = true }, cts.Token);
+            Check(o.Kind == OpticalOutcomeKind.Cancelled && h.LlmCalls == 1 && h.Writes == 0 && !h.RenderDirLeft,
+                "cancellation before retry removes the render directory");
+        }
+
         // Negative feedback loop: failing verdict, then passing. The model's own "pass":true is ignored.
         using (var h = new Harness(Messy()))
         {
@@ -128,7 +176,7 @@ internal static class OpticalChecks
             var o = h.Pipeline().Run(req with { ConsentUpload = true }, CancellationToken.None);
             Check(o.Visual == "reviewed" && o.Rounds == 2 && h.Renders == 2 && !h.PngLeft, "hints feed a second round and every PNG is deleted");
             Check(Clean(h.LiveSlide), "hinted result still satisfies hard constraints");
-            Check(o.Review?.LastVerdict.Whitespace == 8 && o.Review.StopReason == "passed", "outcome carries the last round scores");
+            Check(o.Review?.LastVerdict is { Whitespace: 8 } && o.Review.StopReason == "passed", "outcome carries the last round scores");
         }
         using (var h = new Harness(new Spec(1, 100, 100, 150, 60, 20, 20)))
         {
@@ -161,7 +209,6 @@ internal static class OpticalChecks
         {
             ("llm not available", h => h.LlmAvailable = false, "skipped:llm_unavailable"),
             ("llm throws", h => h.LlmThrows = new LlmUnavailableException("down"), "skipped:llm_unavailable"),
-            ("garbage reply", h => h.Replies.Enqueue("I cannot help"), "skipped:critic_format"),
         })
         {
             using var h = new Harness(Messy()); setup(h);
@@ -220,6 +267,25 @@ internal static class OpticalChecks
         Check(!v.Pass && v.Hints.Count == 1 && v.Hints[0].Dx == 12, "fenced reply parsed, model-claimed pass ignored");
         var clamped = VlmCritic.Parse("""{"whitespace":99,"contrast":-4,"flow":8,"balance":8,"hints":[{"id":1,"dx":9999,"fontScale":9},{"id":42,"dx":1}],"summary":"x"}""", geo);
         Check(clamped.Whitespace == 10 && clamped.Contrast == 0 && clamped.Hints.Count == 1 && clamped.Hints[0].Dx <= 120 && clamped.Hints[0].FontScale == 1.25, "scores and hints are clamped, unknown ids dropped");
+        var nested = VlmCritic.Parse("""
+            {unrelated} {"whitespace":9} } {unfinished
+            ```json
+            {"scores":{"whitespace":"7","colour_contrast":"9","flow":7,"balance":5},"pass":true,
+             "summary":"unbalanced","ignored":"escaped \"quote\", slash \\, and braces } {"}
+            ```
+            {trailing}
+            """, geo);
+        Check(nested is { Whitespace: 7, Contrast: 9, Flow: 7, Balance: 5, Pass: false,
+            Summary: "视觉重心不均衡", Hints.Count: 0 }, "nested scores, numeric strings, quoted braces and unrelated objects");
+        var aliases = VlmCritic.Parse("""[{"message":"other"},{"whitespace":7,"color_contrast":8,"flow":9,"balance":10}]""", geo);
+        Check(aliases.Pass && aliases.Contrast == 8 && aliases.Summary == "四项布局评分均达标", "alias and optional fields");
+        foreach (var invalid in new[] { "null", "true", "\"NaN\"", "1e900", "\"7,5\"" })
+        {
+            string bad = "{\"whitespace\":8,\"contrast\":8,\"flow\":8,\"balance\":" + invalid + "}";
+            try { VlmCritic.Parse(bad, geo); Check(false, "invalid score"); }
+            catch (VlmCritic.CriticFormatException e) { Check(e.Message == "missing_or_invalid_scores", "non-numeric or non-finite score rejected"); }
+            Check(VlmCritic.Parse(bad + Pass, geo).Pass, "invalid candidate skipped in favor of complete scores");
+        }
         try { VlmCritic.Parse("""{"whitespace":8}""", geo); Check(false, "missing score"); } catch (VlmCritic.CriticFormatException) { Check(true, "missing score rejected"); }
 
         // HITL exit 1: manual tweak -> proposal -> EMA update with history.
