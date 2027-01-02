@@ -1,5 +1,5 @@
 """Conversation acceptance tests with the local Tauri boundary substituted."""
-import os,sys,threading,http.server,functools,pathlib
+import os,sys,threading,http.server,functools,pathlib,re
 from playwright.sync_api import sync_playwright
 root=pathlib.Path(__file__).resolve().parents[1]
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -7,17 +7,17 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 http=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(root)))
 threading.Thread(target=http.serve_forever,daemon=True).start()
 fixture="""
-window.events={};window.ops=[];window.pickerCalls=[];window.manyPaths=[];window.hold=false;window.llm=true;window.styleName='周报基准';
+window.events={};window.ops=[];window.pickerCalls=[];window.pickerLanguage=[];window.manyPaths=[];window.hold=false;window.llm=true;window.styleName='周报基准';
 window.styles={active:null,items:[]};window.snap=()=>JSON.parse(JSON.stringify(styles));
 window.prepare={canUpload:true,reason:null,notice:['完成后可用「回退上轮」撤销。'],estimate:{seconds:45,tokens:12000}};
 window.resolution=null;
 window.info={version:'1.4.4',claude:true,tools:59,bound:false,profile:{},history:[],permission:{mode:'controlled',copyAllow:false,fullTools:false}};
 window.decideFail=false;window.decideReply=null;
 window.slide={name:'经营分析-Live-abcd12.pptx',total:2,slideId:257,slideIndex:2,shapes:[4,6,8,10].map((id,i)=>({id,kind:'文本',name:'数字 '+(i+1)}))};
-window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name,{op,args,title,mode,kind})=>{
+window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name,{op,args,title,mode,kind,english})=>{
  if(name==='dock'){window.dockMode=mode;events.bridge({payload:{event:'docking',data:mode==='pause'?'paused':'docked'}});return true;}
- if(name==='picker')return kind==='xlsx'?'W27.xlsx':kind==='image'?'figure.png':kind==='template'?'Brand.potx':kind==='save_zip'?'trace.zip':'example.pptx';
- if(name==='picker_many'){pickerCalls.push(kind);return manyPaths;}
+ if(name==='picker'){pickerLanguage.push(english);return kind==='xlsx'?'W27.xlsx':kind==='image'?'figure.png':kind==='template'?'Brand.potx':kind==='save_zip'?'trace.zip':'example.pptx';}
+ if(name==='picker_many'){pickerCalls.push(kind);pickerLanguage.push(english);return manyPaths;}
  ops.push({op,args});
  switch(op){
  case 'inspect_workbook':return {name:'W27.xlsx',sheets:['周趋势','渠道'],areas:[{name:'TrendBlock',sheet:'周趋势',range:'A1:C6'}]};
@@ -681,6 +681,176 @@ with sync_playwright() as p:
  assert last('chat')['imagePath']=='figure.png'
  assert not errors,errors
  print('document reset and embedded Excel interactions passed')
+
+ # Switch the live UI in place, including open controls, with real bridge message shapes.
+ page.goto(url+'/src/')
+ language=page.locator('header .language-toggle')
+ def check_language(lang,button=None):
+    button=language if button is None else button
+    assert page.locator('html').get_attribute('lang')==lang
+    english=lang=='en'
+    name='切换为中文' if english else 'Switch to English'
+    assert button.inner_text()==('中文' if english else 'EN')
+    assert button.get_attribute('lang')==('zh-CN' if english else 'en')
+    assert button.get_attribute('aria-label')==button.get_attribute('title')==name
+ def english_ui(selector,*data):
+    node=page.locator(selector)
+    content=node.evaluate('''root=>[root.innerText,...[root,...root.querySelectorAll('*')].flatMap(e=>{
+      if(!e.getClientRects().length||e.closest('.language-toggle'))return [];
+      return ['title','aria-label','placeholder'].map(a=>e.getAttribute(a)||'');
+    })].join('\\n')''')
+    for value in ('中文',*data):content=content.replace(value,'')
+    assert not re.search(r'[\u3400-\u9fff]',content),(selector,content)
+ def switch_to(lang,button=None):
+    (language if button is None else button).click()
+    check_language(lang,button)
+    assert page.evaluate("localStorage.getItem('powerpoint-live.language')")==lang
+ def modal_language(selector):return page.locator(selector+' .language-toggle')
+ check_language('zh-CN')
+ switch_to('en')
+ assert 'Edit slides with Claude' in page.locator('#welcome').inner_text()
+ for selector in ('header','#welcome','footer'):english_ui(selector)
+ assert contact.inner_text()=='Contact: Milo Zhuang'
+ page.reload()
+ check_language('en')
+ assert page.evaluate("localStorage.getItem('powerpoint-live.language')")=='en'
+ click('files')
+ assert page.locator('#files button').all_inner_texts()==[
+    'Copy current PowerPoint deck','Open a .pptx as a copy','Connect to open original (read only)',
+    'New blank presentation','Save working copy','Save as PPTX','Export PDF','Reconnect working copy','Export diagnostic logs']
+ english_ui('#files')
+ click('open');page.locator('#ready').wait_for()
+ assert page.evaluate('pickerLanguage.at(-1)') is True
+ assert 'Get started in three steps' in page.locator('#ready').inner_text()
+ assert page.locator('#readySteps li').count()==3 and page.locator('#scenarios button').count()==4
+ assert '4 objects selected' in page.locator('#selectionHint').inner_text()
+ assert page.locator('#quick>button').all_inner_texts()==['Learn style','Align selected (4)','Beautify selected (4)','Default style']
+ assert page.locator('#source option').all_text_contents()==['Excel data source','Editable source table + chart','Native chart only','Chart from selected table']
+ english_ui('#ready');english_ui('#quick');english_ui('header','经营分析.pptx','经营分析-Live-abcd12.pptx')
+ click('profileMenu')
+ assert 'built-in rules' in page.locator('#profileMenu').inner_text();english_ui('#profileMenu')
+ page.keyboard.press('Escape')
+ page.locator('#scenarioRefine').click();page.locator('#scenarioChart').click()
+ draft=page.locator('#ask').input_value()
+ assert 'refine the layout' in draft and 'create a comparison chart' in draft
+ page.locator('#scenarioLearn').click();settled()
+ assert page.evaluate('pickerLanguage.at(-1)') is True
+ assert count('chat')==0
+ click('pin')
+ assert '@1 · Slide 2' in page.locator('#refs').inner_text()
+ page.locator('#source').select_option('excel_pair')
+ switch_to('zh-CN')
+ assert '@1 · 第 2 页' in page.locator('#refs').inner_text()
+ assert page.locator('#ask').input_value()==draft and page.locator('#source').input_value()=='excel_pair'
+ assert page.locator('#source option[value=excel_pair]').text_content()=='附带可编辑源表 + 图表'
+ page.locator('#scenarioRefine').click()
+ assert page.locator('#ask').input_value().endswith('先给我看调整建议。')
+ switch_to('en')
+ page.locator('#ask').fill('')
+ click('attachMenu');english_ui('#attachMenu');click('clearRefs')
+ click('follow');assert page.locator('#dockText').inner_text()=='Paused'
+ assert page.locator('#follow').get_attribute('title')=='Resume docking'
+ click('follow');assert page.locator('#dockText').inner_text()=='Docked'
+ emit('excel_state',dict(state='editing',slideId=257,sourceId=4,chartIds=[],message='请按 Enter 提交单元格，再单击当前幻灯片空白处退出 Excel。'))
+ assert page.locator('#finishExcel').inner_text()=='Finish Excel editing';english_ui('#sourceState')
+ emit('excel_state',dict(state='pending',slideId=257,sourceId=4,chartIds=[6]))
+ assert page.locator('#syncExcel').inner_text()=='Refresh chart';english_ui('#sourceState')
+ emit('excel_state',None)
+ click('settings')
+ assert 'PowerPoint preferences' in page.locator('#settings').inner_text()
+ assert page.locator('#kind option').all_text_contents()==['Column','Bar','Line','Area','Pie','Doughnut','Stacked column','Stacked bar','Combo','Scatter']
+ english_ui('#settings')
+ page.locator('#prefs').fill('保留我的偏好')
+ switch_to('zh-CN',modal_language('#settings'))
+ assert 'PPT 操作偏好' in page.locator('#settings').inner_text()
+ switch_to('en',modal_language('#settings'))
+ assert page.locator('#prefs').input_value()=='保留我的偏好'
+ page.locator('#fullSwitch').click()
+ full=page.locator('#fullDlg');full.wait_for();english_ui('#fullDlg')
+ page.locator('#fullConfirm').fill('ENABLE-FULL-TOOLS')
+ switch_to('zh-CN',modal_language('#fullDlg'))
+ assert page.locator('#fullGo').is_enabled() and page.locator('#fullConfirm').input_value()=='ENABLE-FULL-TOOLS'
+ switch_to('en',modal_language('#fullDlg'))
+ assert page.locator('#fullGo').inner_text()=='Enable full tools'
+ page.locator('#fullDlg button[value=cancel]').click()
+ click('close')
+ click('optical');page.locator('#opticalDlg').wait_for();english_ui('#opticalDlg')
+ page.locator('#opticalDlg button[value=yes]').click()
+ page.wait_for_function("typeof window.finishOptical==='function'")
+ assert [s[0] for s in stages()]==['Prepare safe copy','Optimize layout','Visual review','Apply to slide']
+ assert page.locator('#opticalStop').inner_text()=='Cancel';english_ui('#opticalStrip')
+ emit('optical',dict(stage='GeometrySolve',state='running',detail=''))
+ switch_to('zh-CN');assert stages()[1]==['优化版面位置','running','进行中']
+ switch_to('en');assert stages()[1]==['Optimize layout','running','In progress']
+ page.evaluate("finishOptical({outcome:'preview_only',moved:1,visual:'partial:hints_unsatisfied',message:'方案已就绪，等待确认。',critic:{whitespace:8,contrast:9,flow:7,balance:8,summary:'模型评语'},preview:{planId:'bilingual',scope:'selection',bindingId:'work',slideId:257,expiresUtc:new Date(Date.now()+300000).toISOString(),changedObjects:[{id:4,name:'只读',dx:1,dy:2,dw:3,dh:4,fontDelta:1}]}})")
+ page.locator('#opticalPreview').wait_for()
+ assert page.locator('#previewScores').inner_text()=='Whitespace 8/10 · Contrast 9/10 · Reading flow 7/10 · Balance 8/10'
+ assert '只读 (#4)' in page.locator('#previewChanges').inner_text() and '模型评语' in page.locator('#previewSummary').inner_text()
+ english_ui('#opticalPreview','只读','模型评语');english_ui('#opticalStrip')
+ switch_to('zh-CN');assert '选中对象预览' in page.locator('#previewTitle').inner_text()
+ switch_to('en');page.locator('#previewDiscard').click()
+ assert got('optical_resolve_plan',dict(planId='bilingual',action='discard'))
+ page.locator('#opticalStop').click()
+ click('applyFast');page.locator('#fastFeedback').wait_for();english_ui('#fastFeedback')
+ assert page.locator('#fastUndo').inner_text()=='Undo'
+ emit('tweak',dict(id='translated-tweak',profile='只读',summary=dict(moved=1,fontChanged=1)))
+ english_ui('#tweakBar','只读');assert page.locator('#tweakYes').inner_text()=='Update style'
+ page.locator('#tweakNo').click();assert got('tweak_dismiss',dict(id='translated-tweak'))
+ emit('overload',dict(id='translated-overload',reason='当前页信息密度过高，在保持可读性的前提下无法排出不重叠、不越界的版面。建议精简文字，或拆分为两页。',
+    metrics=dict(boxes=3,textChars=420,requiredArea=600,availableArea=500,minFontPt=12),
+    violations=[dict(type='overlap',ids=[4,6]),dict(type='text_width',ids=[8])],
+    options=[{**choice,'detail':None} if choice['id']=='condense' else choice for choice in offered]))
+ over=page.get_by_role('group',name='Slide is too dense');over.wait_for();english_ui('.card[aria-label="Slide is too dense"]')
+ assert over.locator('.opts strong').all_inner_texts()==['Shorten text','Split into two slides','Use smaller fonts','Cancel']
+ page.evaluate("resolution={message:'已放宽字号并应用，调整了 2 个对象。'}")
+ over.get_by_role('button',name='Use smaller fonts').click()
+ over.get_by_text('Applied a smaller minimum font size').wait_for();english_ui('.card[aria-label="Slide is too dense"]')
+ emit('permission',dict(id='translated-perm',tool='mcp__ppt_live__text_edit',risk='regular',title='text_edit',
+    summary='将修改：页标识 257，对象 #4、#6。',detail=dict(slideId=257,ids=[4,6]),canCopyAllow=True))
+ assert pc('translated-perm').get_by_text('Edit text',exact=True).is_visible()
+ english_ui('[data-perm-id="translated-perm"]')
+ switch_to('zh-CN');assert pc('translated-perm').get_by_role('button',name='允许一次').is_enabled()
+ switch_to('en');pc('translated-perm').get_by_role('button',name='Allow for this copy').click()
+ assert got('permission_decide',dict(id='translated-perm',decision='copy_allow'))
+ assert pc('translated-perm').get_attribute('aria-label')=='Permission history'
+ assert page.locator('#copyChip').inner_text()=='Copy approved ×';english_ui('#permission')
+ emit('permission_state',dict(copyAllow=False,reason='已撤销副本放行。'))
+ english_ui('#notice');assert page.locator('#copyChip').is_hidden()
+ emit('permission',dict(id='translated-risk',tool='mcp__ppt_live__powershell_com',risk='script',title='通过 PowerShell 操作 PowerPoint',
+    summary='将在本机运行下面的脚本。',warning='具本机用户权限，外部副作用不可回退。',script='# 脚本示例'))
+ english_ui('[data-perm-id="translated-risk"]','脚本示例')
+ pc('translated-risk').get_by_role('button',name='Deny').click()
+ assert got('permission_decide',dict(id='translated-risk',decision='deny'))
+ for width in (355,438):
+    page.set_viewport_size({'width':width,'height':715})
+    assert page.evaluate('''()=>{
+     const head=[...document.querySelectorAll('header button')].map(e=>e.getBoundingClientRect());
+     const inside=r=>r.left>=0&&r.right<=innerWidth&&r.width>0;
+     return document.documentElement.scrollWidth<=innerWidth&&head.every(inside)&&
+       head.every((r,i)=>!i||head[i-1].right<=r.left)&&
+       inside(document.querySelector('#contact').getBoundingClientRect())&&
+       ['.compose','#quick','#actions'].every(q=>{const e=document.querySelector(q);return e.scrollWidth<=e.clientWidth+1;});
+    }'''),width
+ page.evaluate('authFailure=true')
+ send('这个草稿保持原样')
+ login=page.locator('article.error').last;login.get_by_text('Diagnostic details').wait_for()
+ assert 'Run claude in a terminal' in login.inner_text() and 'secret=opaque' not in login.text_content()
+ assert page.locator('#ask').input_value()=='这个草稿保持原样'
+ switch_to('zh-CN');assert 'Claude Code 需要登录' in login.inner_text()
+ switch_to('en');page.evaluate('authFailure=false')
+ login.get_by_role('button',name='Reconnect').click()
+ page.locator('#ask').press('Enter');wait()
+ assert '已对齐 4 个数字，月份标签保持原位。' in page.locator('article.answer').last.inner_text()
+ page.evaluate('info.claude=false')
+ click('files');click('reconnect');page.locator('#cli').get_by_text('Claude Code not found').wait_for()
+ send('仍需保留')
+ page.locator('#notice').get_by_text('Claude Code could not be found.',exact=False).wait_for()
+ english_ui('#notice')
+ switch_to('zh-CN')
+ assert contact.inner_text()=='Contact：Milo Zhuang' and '找不到 Claude Code' in page.locator('#notice').inner_text()
+ assert page.locator('#ask').input_value()=='仍需保留'
+ assert not errors,errors
+ print('Bilingual UI passed: persistence, live state, safety cards, data preservation and narrow widths')
  page.goto(url+'/Tutorial.html')
  links=page.locator('#nav a').evaluate_all('els=>els.map(x=>x.hash)')
  assert '#templates' in links and '#prefs' in links and '#blank' in links

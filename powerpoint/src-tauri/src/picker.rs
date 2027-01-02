@@ -9,27 +9,61 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+fn label<'a>(english: bool, zh: &'a str, en: &'a str) -> &'a str {
+    if english {
+        en
+    } else {
+        zh
+    }
+}
+
+fn pptx_filter(english: bool) -> &'static str {
+    label(
+        english,
+        "PowerPoint 演示文稿 (*.pptx)\0*.pptx\0",
+        "PowerPoint presentation (*.pptx)\0*.pptx\0",
+    )
+}
+
 // Called in its own thread. The main UI keeps pumping messages for the dialog owner.
-pub fn choose(owner: isize, kind: &str) -> Result<Option<String>, String> {
+pub fn choose(owner: isize, kind: &str, english: bool) -> Result<Option<String>, String> {
+    let tr = |zh, en| label(english, zh, en);
     let (ext, filter, basename) = match kind {
-        "xlsx" => ("xlsx", "Excel 工作簿 (*.xlsx)\0*.xlsx\0", ""),
-        "pptx" => ("pptx", "PowerPoint 演示文稿 (*.pptx)\0*.pptx\0", ""),
+        "xlsx" => (
+            "xlsx",
+            tr(
+                "Excel 工作簿 (*.xlsx)\0*.xlsx\0",
+                "Excel workbook (*.xlsx)\0*.xlsx\0",
+            ),
+            "",
+        ),
+        "pptx" => ("pptx", pptx_filter(english), ""),
         "template" => (
             "pptx",
-            "PowerPoint 模板或演示文稿 (*.potx, *.pptx)\0*.potx;*.pptx\0",
+            tr(
+                "PowerPoint 模板或演示文稿 (*.potx, *.pptx)\0*.potx;*.pptx\0",
+                "PowerPoint template or presentation (*.potx, *.pptx)\0*.potx;*.pptx\0",
+            ),
             "",
         ),
         "image" => (
             "png",
-            "图片 (*.png, *.jpg, *.jpeg)\0*.png;*.jpg;*.jpeg\0",
+            tr(
+                "图片 (*.png, *.jpg, *.jpeg)\0*.png;*.jpg;*.jpeg\0",
+                "Image (*.png, *.jpg, *.jpeg)\0*.png;*.jpg;*.jpeg\0",
+            ),
             "",
         ),
         "save_pptx" => (
             "pptx",
-            "PowerPoint 演示文稿 (*.pptx)\0*.pptx\0",
-            "演示文稿副本.pptx",
+            pptx_filter(english),
+            tr("演示文稿副本.pptx", "Presentation copy.pptx"),
         ),
-        "save_pdf" => ("pdf", "PDF (*.pdf)\0*.pdf\0", "演示文稿.pdf"),
+        "save_pdf" => (
+            "pdf",
+            "PDF (*.pdf)\0*.pdf\0",
+            tr("演示文稿.pdf", "Presentation.pdf"),
+        ),
         "save_zip" => ("zip", "ZIP (*.zip)\0*.zip\0", "PowerPoint-Live-Logs.zip"),
         _ => return Err("不支持的文件类型".into()),
     };
@@ -41,9 +75,9 @@ pub fn choose(owner: isize, kind: &str) -> Result<Option<String>, String> {
     let filter = wide(filter);
     let default_ext = wide(ext);
     let title = wide(if save {
-        "导出到新文件，请使用未占用的文件名"
+        tr("导出到新文件，请使用未占用的文件名", "Export to a new file")
     } else {
-        "选择文件"
+        tr("选择文件", "Choose a file")
     });
     let mut ofn = OPENFILENAMEW {
         hwndOwner: owner as HWND,
@@ -124,14 +158,18 @@ fn split_multi(buf: &[u16]) -> Result<Vec<String>, String> {
 }
 
 // Same threading contract as `choose`. Returns an empty list when the user cancels.
-pub fn choose_many(owner: isize, kind: &str) -> Result<Vec<String>, String> {
+pub fn choose_many(owner: isize, kind: &str, english: bool) -> Result<Vec<String>, String> {
     if kind != "pptx_multi" {
         return Err("不支持的文件类型".into());
     }
     let mut buf = vec![0u16; 65536];
-    let filter = wide("PowerPoint 演示文稿 (*.pptx)\0*.pptx\0");
+    let filter = wide(pptx_filter(english));
     let default_ext = wide("pptx");
-    let title = wide("选择参考文稿（最多 5 份）");
+    let title = wide(label(
+        english,
+        "选择参考文稿（最多 5 份）",
+        "Choose up to five reference decks",
+    ));
     let mut ofn = OPENFILENAMEW {
         hwndOwner: owner as HWND,
         lStructSize: size_of::<OPENFILENAMEW>() as u32,

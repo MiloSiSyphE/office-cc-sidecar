@@ -15,6 +15,7 @@ internal sealed class Conversation
     public readonly JsonArray references=new();
     public readonly object context;
     public readonly JsonNode? labels;
+    public readonly JsonNode? labelsEn;
     public readonly List<object> actions=new();
     public readonly string? initialPath=Office.BoundPath;
     public Conversation(J request,object current,IEnumerable<object> history)
@@ -29,6 +30,7 @@ internal sealed class Conversation
         source=request.S("source");
         if(source is not ("" or "chart_create" or "excel_chart" or "excel_pair"))throw new ArgumentException("无效的制图来源。");
         labels=request["labels"]?.DeepClone();
+        labelsEn=(request["labelsEn"] as JsonArray)?.DeepClone();
         if(request["references"] is JsonArray items){
             if(items.Count>40)throw new ArgumentException("最多保留 40 处引用。");
             foreach(var item in items){

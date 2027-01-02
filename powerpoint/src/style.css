@@ -95,3 +95,11 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 
 article.error:has(details) p,#notice.error:has(details) p{margin:0 0 4px;font-size:13px;color:inherit}
 article.error:has(details) button,#notice.error:has(details) button{margin-top:5px;background:var(--warm)}
+
+.language-toggle{flex:none;min-width:32px;padding:5px 6px;font-size:12px;font-weight:600;color:var(--ink)}
+.titleStack>span:first-child{overflow:hidden;text-overflow:ellipsis}
+#files button,#attachMenu button{white-space:normal;text-align:start}
+dialog>.language-toggle{position:absolute;inset-block-start:13px;inset-inline-end:15px}
+dialog>h2,dialog>.row:has(>h2){padding-inline-end:40px}
+#opticalPreview,.perm{max-width:100%}
+body:lang(en).drag:after{content:"Drop to open a presentation or attach an image"}

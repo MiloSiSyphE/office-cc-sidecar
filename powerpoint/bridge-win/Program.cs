@@ -372,7 +372,8 @@ internal static partial class Session
         }
     }
     static readonly Stack<Snapshot> undo=new();
-    static readonly List<object> history=new();
+    sealed record ChatHistory(string ask,string answer,string[] tools,JsonNode? labels,List<object> actions,JsonNode? labelsEn,bool error);
+    static readonly List<ChatHistory> history=new();
     static bool agentSnapshot;
     static Conversation? turn;
     static string? turnId,turnBinding;
@@ -665,7 +666,8 @@ internal static partial class Session
         agentSnapshot=false;usedTools.Clear();
         var mode=ChooseMode(a);
         bool allow=mode!=PermissionMode.ReadOnly;
-        var conversation=new Conversation(a,Office.Selection(),history);
+        var modelHistory=history.Select(t=>new{t.ask,t.answer,t.tools,t.labels,t.actions});
+        var conversation=new Conversation(a,Office.Selection(),modelHistory);
         var context=WithStyleProfile(Wire.Dump(conversation.context));
         if(allow){
             Office.RequireWritable();
@@ -682,7 +684,7 @@ internal static partial class Session
     public static object EndChat(string ask,string answer,Exception? error){
         if(error==null||agentSnapshot){
             if(!agentSnapshot)undo.Push(new("",0,history.Count));
-            history.Add(new{ask,answer=error?.Message??answer,tools=usedTools.ToArray(),turn!.labels,turn.actions});
+            history.Add(new(ask,error?.Message??answer,usedTools.ToArray(),turn!.labels,turn.actions,turn.labelsEn,error!=null));
         }
         foreach(var gone in gate.EndTurn())Wire.Push("permission_cancel",new{id=gone});
         Log("chat",new J(),error==null?"ok":"error");
