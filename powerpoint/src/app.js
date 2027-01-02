@@ -13,7 +13,8 @@ const title=(id,value)=>localized($(id),value,'title');
 const nameOf=path=>path?.split(/[\\/]/).pop()||'';
 const basename=s=>nameOf(s).replace(/-Live-[0-9a-f]{6}\.pptx$/i,'.pptx');
 const onOff=(id,on)=>$(id).checked=on;
-const attachName=(rows,lang=locale())=>words(`Excel · ${rows.length} 行 × ${rows[0].length} 列`,`Excel · ${rows.length} rows × ${rows[0].length} columns`)(lang);
+const plural=(noun,count)=>count===1?noun:noun+'s';
+const attachName=(rows,lang=locale())=>words(`Excel · ${rows.length} 行 × ${rows[0].length} 列`,`Excel · ${rows.length} ${plural('row',rows.length)} × ${rows[0].length} ${plural('column',rows[0].length)}`)(lang);
 const titles={
  powershell_com:words('通过 PowerShell 操作 PowerPoint','Run PowerShell in PowerPoint'),
  selection_read:words('核对当前选区','Check current selection'),
@@ -148,7 +149,7 @@ function updateStatus(s){
  text('info',()=>tr(s.claude?'已找到本机 Claude Code。':'请先安装并登录 Claude Code，再重新启动。',s.claude?'Local Claude Code is available. ':'Install and sign in to Claude Code, then restart. ')+
   tr(`版本 ${s.version}。受控编辑在写入前逐项请你确认，只读不修改文稿。`,`Version ${s.version}. Controlled mode asks before each edit. Read-only mode allows inspection.`));
  text('templateName',profile().templateName||words('使用当前文稿的母版和版式。','Use the current presentation’s masters and layouts.'));
- text('storedStyle',()=>{const count=Object.keys(profile().style||{}).length;return profile().style?tr(`已保存 ${count} 项样式。`,`${count} style settings saved.`):tr('可在对话中说“记住这个标题的字体和字号”。','Try asking Claude to remember this title’s font and size.');});
+ text('storedStyle',()=>{const count=Object.keys(profile().style||{}).length;return profile().style?tr(`已保存 ${count} 项样式。`,`${count} style ${plural('setting',count)} saved.`):tr('可在对话中说“记住这个标题的字体和字号”。','Try asking Claude to remember this title’s font and size.');});
  show('welcome',!s.bound);show('ready',s.bound);show('target',s.bound);
  show('empty',!$('conversation').children.length);
  if(!s.bound)text('hint',words('先打开文稿，也可直接输入后新建副本','Open a presentation or send a request to create a copy'));
@@ -252,7 +253,7 @@ async function load(op,path,keepAttachments=false,key=null){
  $('conversation').replaceChildren();hideTweak();clearPreview();show('fastFeedback',false);fastUndoBinding=null;updateStatus(r.status);updateSource(r.excelState??null);
  const n=r.overview.slides.reduce((a,b)=>a+b.count,0);
  const pages=r.overview.slides.length;
- text('summary',()=>tr(`${pages} 页　·　${n} 个对象　·　`,`${pages} slides · ${n} objects · `)+(status.original?tr('原件只读','Read-only original'):tr('工作副本','Working copy')));
+ text('summary',()=>tr(`${pages} 页　·　${n} 个对象　·　`,`${pages} ${plural('slide',pages)} · ${n} ${plural('object',n)} · `)+(status.original?tr('原件只读','Read-only original'):tr('工作副本','Working copy')));
  if(sameDocument){
   const retained=[];
   for(const ref of refs){
@@ -409,8 +410,8 @@ async function readWorkbook(){
  });
  $('localPreview').replaceChildren(table);
  text('localMeta',()=>`${result.sheet}!${result.range} · `+
-  tr(`${result.rowCount} 行 × ${result.columnCount} 列`,`${result.rowCount} rows × ${result.columnCount} columns`)+
-  (result.formulas?tr(` · ${result.formulas} 个公式缓存值`,` · ${result.formulas} cached formula values`):''));
+  tr(`${result.rowCount} 行 × ${result.columnCount} 列`,`${result.rowCount} ${plural('row',result.rowCount)} × ${result.columnCount} ${plural('column',result.columnCount)}`)+
+  (result.formulas?tr(` · ${result.formulas} 个公式缓存值`,` · ${result.formulas} cached formula ${plural('value',result.formulas)}`):''));
  return result;
 }
 function updateSource(data){
@@ -674,7 +675,7 @@ async function resolvePreview(action){
 }
 function opticalConfirm(r){
  const d=$('opticalDlg'),box=$('consentUpload'),can=!!r.canUpload,{seconds,tokens}=r.estimate||{};
- text('opticalEstimate',seconds!=null?words(`预计约 ${seconds} 秒，约 ${tokens} Token。`,` About ${seconds} seconds and ${tokens} tokens.`):'');
+ text('opticalEstimate',seconds!=null?words(`预计约 ${seconds} 秒，约 ${tokens} Token。`,` About ${seconds} ${plural('second',seconds)} and ${tokens} ${plural('token',tokens)}.`):'');
  $('opticalNotice').replaceChildren(...(r.notice||[]).map(n=>el('li','',system(n))));
  box.checked=false;box.disabled=!can;show('uploadRow',can);
  const label=()=>text('opticalMode',()=>can&&box.checked?
@@ -732,7 +733,7 @@ function showTweak(d){
  const moved=d.summary?.moved||0,font=d.summary?.fontChanged||0;
  text('tweakText',words(`检测到你手动微调了 ${moved+font} 处，是否据此更新样式「${d.profile}」？`,
   `You made ${moved+font} ${(moved+font)===1?'manual adjustment':'manual adjustments'}. Update style “${d.profile}”?`));
- title('tweakBar',words(`位置 ${moved} 处，字号 ${font} 处`,`${moved} position changes, ${font} font size changes`));
+ title('tweakBar',words(`位置 ${moved} 处，字号 ${font} 处`,`${moved} position ${plural('change',moved)}, ${font} font size ${plural('change',font)}`));
  show('tweakYes',true);show('tweakNo',true);show('tweakBar',true);
 }
 async function tweakAnswer(yes){
@@ -760,7 +761,7 @@ function overloadValue(value){
 function overloadDetail({id,detail}){
  if(id==='split'&&Array.isArray(detail?.page1)&&Array.isArray(detail?.page2))
   return tr(`第 1 页保留 ${detail.page1.length} 项，第 2 页放入 ${detail.page2.length} 项`,
-   `Slide 1 keeps ${detail.page1.length} items, slide 2 takes ${detail.page2.length}.`);
+   `Slide 1 keeps ${detail.page1.length} ${plural('item',detail.page1.length)}, slide 2 takes ${detail.page2.length}.`);
  if(id==='relax_font'&&Number.isFinite(detail?.suggestedMinFontPt))return tr(`建议字号下限 ${detail.suggestedMinFontPt} pt`,`Suggested minimum: ${detail.suggestedMinFontPt} pt`);
  return systemText(overloadValue(detail));
 }
@@ -768,7 +769,7 @@ function overloadViolation(v){
  if(!v||typeof v!=='object')return systemText(overloadValue(v));
  const label=resolveText(OVERLOAD_VIOLATIONS.get(v.type))||overloadValue(v.type)||tr('布局违规','Layout constraint');
  const ids=Array.isArray(v.ids)?v.ids.filter(Number.isInteger).map(id=>'#'+id):[];
- return ids.length?label+tr('（对象 '+ids.join('、')+'）',' (objects '+ids.join(', ')+')'):label;
+ return ids.length?label+tr('（对象 '+ids.join('、')+'）',` (${plural('object',ids.length)} ${ids.join(', ')})`):label;
 }
 function overloadCard(d){
  const c=card(words('页面信息密度过高','Slide is too dense')),opts=el('div','opts');
@@ -803,7 +804,7 @@ function permissionTitle(d){
 function permissionSummary(raw,detail,ids){
  if(locale()!=='en'||!raw.startsWith('将修改：'))return systemText(raw);
  const target=[Number.isInteger(detail.slideId)?'slide ID '+detail.slideId:Number.isInteger(detail.refNo)?'reference @'+detail.refNo:'',
-  ids.length?'objects '+ids.map(id=>'#'+id).join(', '):''].filter(Boolean);
+  ids.length?plural('object',ids.length)+' '+ids.map(id=>'#'+id).join(', '):''].filter(Boolean);
  return target.length?'This will edit '+target.join(' · ')+'.':systemText(raw);
 }
 const permCards=new Map();let permSeq=0;
@@ -822,7 +823,7 @@ function permissionCard(d){
  name.id='permT'+n;sum.id='permS'+n;c.setAttribute('aria-labelledby',name.id);c.setAttribute('aria-describedby',sum.id);
  head.append(el('span','risk',PERM_RISK[risk]),name,e.tag);c.append(head,sum);
  if(Number.isInteger(t.slideId)||ids.length||Number.isInteger(t.refNo))c.append(el('small','where',()=>tr('目标：','Target: ')+[
-  Number.isInteger(t.slideId)?tr('幻灯片 ID ','Slide ID ')+t.slideId:'',ids.length?tr('对象 ','Objects ')+ids.map(i=>'#'+i).join(' '):'',
+  Number.isInteger(t.slideId)?tr('幻灯片 ID ','Slide ID ')+t.slideId:'',ids.length?tr('对象 ',plural('Object',ids.length)+' ')+ids.map(i=>'#'+i).join(' '):'',
   Number.isInteger(t.refNo)?tr('引用 @','Reference @')+t.refNo:''].filter(Boolean).join(tr('　·　',' · '))));
  if(risk==='script'||(typeof d.script==='string'&&d.script)){
   const pre=el('pre','script',typeof d.script==='string'?d.script:'');

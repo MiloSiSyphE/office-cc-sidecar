@@ -38,7 +38,7 @@ window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name
  case 'open':case 'rewind':case 'attach':case 'reconnect':
    if(['new','open','attach'].includes(op)||info.pending)info.profile={...info.profile,templateName:null};
    info.pending=null;info.bindingId='work';info.original=false;info.bindingLost=false;info.bound=true;info.path=slide.name;info.history=[];info.undo=0;
-   return {status:info,selection:slide,overview:{slides:[{count:2},{count:9}]}};
+   return {status:info,selection:slide,overview:{slides:window.overviewSlides||[{count:2},{count:9}]}};
  case 'chat':
    if(window.hold)await new Promise(r=>window.release=r);
    if(window.authFailure)throw Error('Not logged in · Please run /login, secret=opaque');
@@ -720,6 +720,7 @@ with sync_playwright() as p:
     'New blank presentation','Save working copy','Save as PPTX','Export PDF','Reconnect working copy','Export diagnostic logs']
  english_ui('#files')
  click('open');page.locator('#ready').wait_for()
+ assert page.locator('#summary').inner_text()=='2 slides · 11 objects · Working copy'
  assert page.evaluate('pickerLanguage.at(-1)') is True
  assert 'Get started in three steps' in page.locator('#ready').inner_text()
  assert page.locator('#readySteps li').count()==3 and page.locator('#scenarios button').count()==4
@@ -802,12 +803,15 @@ with sync_playwright() as p:
     options=[{**choice,'detail':None} if choice['id']=='condense' else choice for choice in offered]))
  over=page.get_by_role('group',name='Slide is too dense');over.wait_for();english_ui('.card[aria-label="Slide is too dense"]')
  assert over.locator('.opts strong').all_inner_texts()==['Shorten text','Split into two slides','Use smaller fonts','Cancel']
+ assert over.locator('li').all_inner_texts()==['Overlapping objects (objects #4, #6)','Text box too narrow (object #8)']
  page.evaluate("resolution={message:'已放宽字号并应用，调整了 2 个对象。'}")
  over.get_by_role('button',name='Use smaller fonts').click()
  over.get_by_text('Applied a smaller minimum font size').wait_for();english_ui('.card[aria-label="Slide is too dense"]')
  emit('permission',dict(id='translated-perm',tool='mcp__ppt_live__text_edit',risk='regular',title='text_edit',
-    summary='将修改：页标识 257，对象 #4、#6。',detail=dict(slideId=257,ids=[4,6]),canCopyAllow=True))
+    summary='将修改：页标识 257，对象 #4。',detail=dict(slideId=257,ids=[4]),canCopyAllow=True))
  assert pc('translated-perm').get_by_text('Edit text',exact=True).is_visible()
+ assert pc('translated-perm').locator('.sum').inner_text()=='This will edit slide ID 257 · object #4.'
+ assert pc('translated-perm').locator('.where').inner_text()=='Target: Slide ID 257 · Object #4'
  english_ui('[data-perm-id="translated-perm"]')
  switch_to('zh-CN');assert pc('translated-perm').get_by_role('button',name='允许一次').is_enabled()
  switch_to('en');pc('translated-perm').get_by_role('button',name='Allow for this copy').click()
@@ -849,6 +853,11 @@ with sync_playwright() as p:
  switch_to('zh-CN')
  assert contact.inner_text()=='Contact：Milo Zhuang' and '找不到 Claude Code' in page.locator('#notice').inner_text()
  assert page.locator('#ask').input_value()=='仍需保留'
+ page.evaluate("overviewSlides=[{count:1}];slide={...slide,total:1,slideIndex:1,shapes:slide.shapes.slice(0,1)}")
+ click('files');click('open')
+ page.get_by_text('1 页　·　1 个对象　·　工作副本',exact=True).wait_for()
+ switch_to('en')
+ assert page.locator('#summary').inner_text()=='1 slide · 1 object · Working copy'
  assert not errors,errors
  print('Bilingual UI passed: persistence, live state, safety cards, data preservation and narrow widths')
  page.goto(url+'/Tutorial.html')

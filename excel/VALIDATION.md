@@ -1,5 +1,21 @@
 # Excel CC Sidecar 架构升级验证（开发中，未发布）
 
+## PR 前 Windows 实机复测
+
+Excel CC Sidecar 0.7.4，Windows 11 与 Office 16，使用合成工作簿。D 为桌面证据，D + L 为真实模型参与的桌面证据，模型仅用 **DeepSeek 4 Flash**。下表按实测提交保留复测结果。
+
+| 实测提交 | 场景 | 结果 | 实际观察 | 证据 |
+| --- | --- | --- | --- | --- |
+| `2e29057`、`cd4ddf5` | Phase 1B 窗口贴合与提示 | 通过 | 从 Notepad 切回 Excel 后，侧栏恢复正确的窗口层叠顺序。CLI 未登录显示中文恢复引导，英文页脚显示 `Contact: Milo Zhuang`。 | D |
+| `cd4ddf5` | Phase 1B P1B-03 初次图表核对 | 失败 | 改用正确图名后，先前的错图名失败仍留在复核结论中。 | D + L |
+| `70f2979` | Phase 1B P1B-03 修复复测 | 通过 | 在相同工作表和范围内用正确图名复核后，已纠正的失败项消解。仍未找到图表时保留失败并显示中文错误。 | D + L |
+| `2e29057`、`cd4ddf5` | Phase 2 选区与引用 | 通过 | 底部选区胶囊显示当前范围，发送被接受后清空本轮引用。 | D |
+| `cd4ddf5` | Phase 3 上手引导 | 通过 | 三步引导和场景卡通过桌面复核。 | D |
+| `cd4ddf5` | Windows 冒烟脚本 | 通过 | `excel-smoke.ps1`、`anchor-rot-smoke.ps1`、`anchor-smoke.ps1`、`hidden-smoke.ps1`、`advanced-smoke.ps1` 均通过。 | D |
+| `cd4ddf5` | `excel-smoke.ps1 -IncludeVba` | 阻塞 | Office 信任中心默认策略阻止访问 VBA 项目，保留原策略，未改注册表。 | D |
+
+上述实机复测的 Office 崩溃数为 0。下方保留前序批次的结果和独立验收条件。
+
 ## Windows 第 5 轮与收口复测
 
 实机基线为 `review-project-architecture` 分支的 `d8aa493`，应用版本 0.7.4。测试在 Windows 11 与 Office 16 上使用合成工作簿。Excel 五项实机脚本均未调用模型。同批 PowerPoint 视觉评审限于 **DeepSeek 4 Flash**，其 L 证据见 PowerPoint 验收记录。证据标记为 M（模拟）、F（文件）、D（桌面）、L（真实模型）。
@@ -25,7 +41,7 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 根目录测试 | `python3 -B -m unittest discover -s tests -v` | 11 项通过。根目录 AGENTS.md 中两条指向已移动文件的链接同步更新 |
-| 桥接检查 | `bridge-win/checks` 下 `TMPDIR=/private/tmp dotnet run -c Release` | 895 项通过：既有 854 项加新增 41 项 Host 检查。移动文件前后既有数量均为 854 |
+| 桥接检查 | `bridge-win/checks` 下 `dotnet run -c Release`（`TMPDIR` 指向短路径临时目录） | 895 项通过：既有 854 项加新增 41 项 Host 检查。移动文件前后既有数量均为 854 |
 | 主程序构建 | `dotnet build bridge-win/ExcelComBridge.csproj -c Release` | 0 警告，0 错误 |
 | 旧 MCP 路径 | `node bridge-win/smoke.mjs <dll>` | 通过，49 个工具、通知、校验、无 Excel 时的隔离响应与 ping |
 | Named Pipe 进程级冒烟 | `node scripts/host-pipe-smoke.mjs <dll>` | 通过：正常派发、过期 bindingId 被拒绝且不派发、`invalidate` 与 `bind` 撤销并重绑、Host stdin 关闭后退出并回收、孤立中继以 `closing` 报告并退出、非法管道名被拒绝 |

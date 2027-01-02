@@ -1,5 +1,22 @@
 # PowerPoint Live v2.1 验收记录
 
+## PR 前 Windows 实机复测
+
+PowerPoint Live 1.4.4，Windows 11 与 Office 16，使用合成文稿和工作副本。D 为桌面证据，D + L 为真实模型参与的桌面证据，模型仅用 **DeepSeek 4 Flash**。下表按实测提交保留复测结果。双语实机回执为 `msg_c23816a2a530`。
+
+| 实测提交 | 场景 | 结果 | 实际观察 | 证据 |
+| --- | --- | --- | --- | --- |
+| `864e7d5` | Phase 1A 周报与嵌入式 Excel | 通过 | `tests/windows-smoke.ps1 -WeeklyOnly` 通过。嵌入源表可就地编辑，退出 Excel 后可刷新关联图表。 | D |
+| `864e7d5`、`cd4ddf5` | Phase 1A 引用、绑定及文件操作 | 通过 | `Alt+L` 多引用、插图及模板、原件只读连接、导出 PPTX/PDF/日志、CORE-03 相关的引用和断联重连场景均通过。 | D |
+| `864e7d5` | Phase 1A 光学与过载 | 通过 | 运行中取消、过载卡后续执行均通过。 | D + L |
+| `864e7d5` | `MessyBiz` 首次复测 | 失败 | 合成文稿中有对象移入图表区域，且多行文本框高度被压缩。 | D |
+| `cd4ddf5` | `MessyBiz` 修复复测 | 通过 | 图表区域零重叠，文本框高度未坍缩。 | D |
+| `cd4ddf5` | Phase 3 上手和提示 | 通过 | 三步引导、场景卡与常见错误的易读提示通过桌面复核。 | D |
+| `c692b75` | 双语切换及持久化 | 通过 | 首次启动默认中文，切到英文后重启直接进入英文；355px 和 438px 均无横向滚动。切换时保留草稿、引用、对话、原文与审批及预览状态。拒绝审批后副本哈希一致。应用自定义文件对话框文案通过，CLI 未登录恢复引导可双向切换。 | D + L |
+| `c692b75` | 缺失 CLI 引导 | 阻塞 | 测试机已有 CLI，实机无法触发缺失状态。模拟 IPC 的 `tests/ui.py` 覆盖了双语引导。 | M |
+
+上述实机复测的 Office 崩溃数为 0。`c692b75` 实机发现单页英文摘要显示 `1 slides`，本次微修用浏览器回归验证 `1 slide · 1 object`，仍待桌面复核。下方保留前序批次的结果和独立验收条件。
+
 ## Windows 第 5 轮与收口复测
 
 实机基线为 `review-project-architecture` 分支的 `d8aa493`，应用版本 1.4.4。桌面环境为 Windows 11 与 Office 16，测试使用合成文稿。真实模型证据仅覆盖经用户同意的 **DeepSeek 4 Flash** 单页视觉评审。证据标记为 M（模拟）、F（文件）、D（桌面）、L（真实模型）。
@@ -30,7 +47,7 @@
 | W-10 | 悬浮工具栏在 438 px 窄窗与 DPI 缩放下的显示、四阶段进度、确认条与澄清卡 | 真实 WebView2 | 不遮挡对话，键盘可达，辅助技术可读 |
 | W-11 | 人工微调捕获：应用方案后手动拖动，确认后样式版本递增，可回滚 | 真实手动操作 | 轮询无抖动误报，确认后 `profile.version` +1，回滚后指标恢复 |
 | W-12 | 信息过载熔断：构造 14 个长文本框的页面 | 真实宿主验证零写入 | 弹出四选项卡，原稿未改动，拆分与精简以对话回合执行 |
-| W-13 | `dotnet publish`、Windows 上的 `cargo build/test`、`python package.py` | 本机为 macOS，Rust 只在 /tmp 对 Windows 目标做过 `cargo check` 交叉检查 | 构建与既有测试全绿，包含 Job Object 的 Windows 单元测试 |
+| W-13 | `dotnet publish`、Windows 上的 `cargo build/test`、`python package.py` | 前序 macOS 验证只对 Windows 目标执行了 `cargo check` 交叉检查 | 构建与既有测试全绿，包含 Job Object 的 Windows 单元测试 |
 | W-14 | 真实 PowerPoint 渲染与 `ShadowDeck` 几何一致性（字体替换、自动缩放文本） | 渲染引擎差异 | 文字溢出估计偏保守，不产生新的越界 |
 | W-15 | 真实 Claude Code 的双向 stream-json：`--permission-prompt-tool stdio` 下的 `can_use_tool` 与 `control_cancel_request`，`updatedInput` 与 deny 的实际语义 | 离线只用脚本化替身，未连接真实 CLI | 受控编辑下只读不弹卡，写入弹卡，拒绝后模型不重试同一操作，取消回合时卡被撤回 |
 | W-16 | 审批后真实 PowerPoint 写入：允许一次后只执行一次，二次调用被拒；副本放行覆盖常规写入但不覆盖删除 | 需要真实 COM | 读回与审批一致，拒绝与取消零写入，回退点有效 |
